@@ -912,6 +912,7 @@ export function Workspace({
 
             {/* Repository mapping settings sit beside manual refresh */}
             <RepositorySettings
+              canCreateLabel={canWrite}
               canWrite={
                 !!repository.permissions.push &&
                 repository.installations.some(

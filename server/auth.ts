@@ -31,6 +31,7 @@ import {
 } from './issue-writes.ts'
 import { defaultStatuses } from './issue-status.ts'
 import { githubFetch } from './logging.ts'
+import { createRepositoryLabel } from './repository-labels.ts'
 import {
   readRepositoryConfig,
   saveRepositoryConfig,
@@ -667,7 +668,9 @@ export function createAuth() {
           (c.req.method === 'PUT' &&
             /^\/api\/repositories\/[1-9]\d*\/config$/.test(c.req.path)) ||
           (c.req.method === 'POST' &&
-            /^\/api\/repositories\/[1-9]\d*\/issues$/.test(c.req.path)) ||
+            /^\/api\/repositories\/[1-9]\d*\/(issues|labels)$/.test(
+              c.req.path,
+            )) ||
           (c.req.method === 'POST' &&
             /^\/api\/repositories\/[1-9]\d*\/issues\/[1-9]\d*\/comments$/.test(
               c.req.path,
@@ -710,7 +713,7 @@ export function createAuth() {
         if (commentId !== undefined && !writing)
           return c.json({ error: 'Not found' }, 404)
         let result
-        let status: 200 | 404 = 200
+        let status: 200 | 201 | 404 = 200
         if (repositoryId) {
           const state = c.req.query('state') ?? 'open'
           const page = c.req.query('page') ?? '1'
@@ -802,44 +805,57 @@ export function createAuth() {
               )
             )
               return c.json({ error: 'issues_write_required' }, 403)
-            if (!c.req.header('Content-Type')?.startsWith('application/json'))
-              return c.json({ error: 'invalid_issue_write' }, 400)
+            const isLabelCreate = c.req.path.endsWith('/labels')
+            if (!c.req.header('Content-Type')?.startsWith('application/json')) {
+              return isLabelCreate
+                ? c.json({ error: 'invalid_label_write' }, 422)
+                : c.json({ error: 'invalid_issue_write' }, 400)
+            }
             const input: unknown = await c.req.json().catch(() => null)
+            if (isLabelCreate) status = 201
             result = {
-              ...(commentId !== undefined
+              ...(isLabelCreate
                 ? {
-                    ...(await changeIssueComment(
+                    label: await createRepositoryLabel(
                       token,
-                      session.github_user_id,
-                      repository.id,
-                      Number(issueNumber),
-                      Number(commentId),
+                      repository,
                       input,
-                      c.req.method === 'DELETE',
-                    )),
-                    number: Number(issueNumber),
+                    ),
                   }
-                : c.req.path.endsWith('/comments')
+                : commentId !== undefined
                   ? {
-                      comment: await createIssueComment(
+                      ...(await changeIssueComment(
                         token,
+                        session.github_user_id,
                         repository.id,
                         Number(issueNumber),
+                        Number(commentId),
                         input,
-                      ),
+                        c.req.method === 'DELETE',
+                      )),
                       number: Number(issueNumber),
                     }
-                  : {
-                      issue:
-                        issueNumber === undefined
-                          ? await createIssue(token, repository.id, input)
-                          : await updateIssue(
-                              token,
-                              repository.id,
-                              Number(issueNumber),
-                              input,
-                            ),
-                    }),
+                  : c.req.path.endsWith('/comments')
+                    ? {
+                        comment: await createIssueComment(
+                          token,
+                          repository.id,
+                          Number(issueNumber),
+                          input,
+                        ),
+                        number: Number(issueNumber),
+                      }
+                    : {
+                        issue:
+                          issueNumber === undefined
+                            ? await createIssue(token, repository.id, input)
+                            : await updateIssue(
+                                token,
+                                repository.id,
+                                Number(issueNumber),
+                                input,
+                              ),
+                      }),
               userId: session.github_user_id,
               repositoryId: repository.id,
             }

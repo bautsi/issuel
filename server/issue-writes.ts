@@ -227,7 +227,7 @@ export async function updateIssue(
     if (labelWrite || assigneeWrite) {
       const base = `/repos/${current.full_name}/issues/${number}`
       if (labelWrite) {
-        // A definition must already exist; this UI never creates repository labels.
+        // Assignment is independent of creating a repository label definition.
         if (!fields.remove)
           await githubResponse(
             `/repos/${current.full_name}/labels/${encodeURIComponent(fields.label as string)}`,

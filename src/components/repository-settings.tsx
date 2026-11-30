@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Menu } from '@base-ui/react/menu'
 import { useQuery } from '@tanstack/react-query'
+import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { useRepositoryConfig } from '@/lib/use-repository-config'
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes'
 import { requestIssueRead } from '@/lib/use-issue-detail'
@@ -19,10 +15,12 @@ import {
   getStatuses,
   validateStatusMapping,
 } from '../../server/issue-status'
-import type { StatusMapping } from '../../server/issue-status'
+import type { OpenIssueStatus, StatusMapping } from '../../server/issue-status'
 import type { readIssueOptions } from '../../server/issue-detail'
 
 const settingsTriggerId = 'repository-settings-trigger'
+const mappingOptionClass =
+  'relative flex cursor-default items-center rounded-sm py-2 pr-8 pl-2 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-50'
 
 /** Open the current repository's settings from inline issue feedback. */
 export function RepositorySettingsLink({ children }: { children?: ReactNode }) {
@@ -39,7 +37,13 @@ export function RepositorySettingsLink({ children }: { children?: ReactNode }) {
 }
 
 /** Edit repository mappings and show advisory usage information for the selected labels. */
-export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
+export function RepositorySettings({
+  canWrite,
+  canCreateLabel,
+}: {
+  canWrite: boolean
+  canCreateLabel: boolean
+}) {
   const { t } = useTranslation()
   const config = useRepositoryConfig()
   const { userId, repositoryId } = config.data
@@ -51,6 +55,13 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
     branch: string
   } | null>(null)
   const [notice, setNotice] = useState('')
+  const [picker, setPicker] = useState<OpenIssueStatus | null>(null)
+  const [labelSearch, setLabelSearch] = useState('')
+  const [labelToCreate, setLabelToCreate] = useState<{
+    status: OpenIssueStatus
+    name: string
+  } | null>(null)
+  const requestedLabel = useRef<typeof labelToCreate>(null)
   const busy = useRef(false)
   const initializing = config.data.sha === null
   const mapping = draft?.mapping ?? config.data.mapping
@@ -96,6 +107,8 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
   const existingLabels = new Set(
     labels.data?.labels.map((label) => label.name.toLowerCase()),
   )
+  const proposedName = labelSearch.trim()
+  const normalizedSearch = proposedName.toLowerCase()
   const usageLabels = [
     ...new Set(
       [mapping.inProgress, mapping.inReview, mapping.todo].flatMap((label) => {
@@ -157,6 +170,19 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
   useEffect(() => {
     if (open && dialog && !dialog.open) dialog.showModal()
   }, [open, dialog])
+
+  /** Change the local draft while keeping the original SHA for the separate Save action. */
+  function chooseLabel(status: OpenIssueStatus, label: string | null) {
+    setDraft((current) => ({
+      sha: current ? current.sha : config.data.sha,
+      branch: current?.branch ?? config.data.branch,
+      mapping: {
+        ...(current?.mapping ?? config.data.mapping),
+        [status]: label,
+      },
+    }))
+    setNotice('')
+  }
 
   /** Keep unsaved choices when dismissing the modal and prevent dismissal during requests. */
   function close() {
@@ -247,7 +273,9 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
           event.preventDefault()
           close()
         }}
-        onClose={() => setOpen(false)}
+        onClose={(event) => {
+          if (!event.currentTarget.open) setOpen(false)
+        }}
         className="fixed inset-0 m-auto max-h-[90svh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border bg-card p-6 text-card-foreground shadow-2xl backdrop:bg-black/60"
       >
         <div className="mb-5 flex items-center justify-between gap-4">
@@ -294,6 +322,27 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
                   defaultLabel !== null &&
                   status.label?.toLowerCase() === defaultName
                 const selectedLabel = isDefault ? defaultLabel : status.label
+                const searching = picker === status.id && !!normalizedSearch
+                const matchesSearch = (name: string) =>
+                  !searching || name.toLowerCase().includes(normalizedSearch)
+                const labelNames = new Set([
+                  defaultLabel,
+                  selectedLabel,
+                  ...(labels.data?.labels ?? [])
+                    .map((label) => label.name)
+                    .filter((label) => label.toLowerCase() !== defaultName),
+                ])
+                const matchingLabels = [...labelNames].filter(
+                  (label) => label !== null && matchesSearch(label),
+                )
+                const choices =
+                  !searching && status.id === 'backlog'
+                    ? [null, ...matchingLabels]
+                    : matchingLabels
+                const canCreate =
+                  searching &&
+                  canCreateLabel &&
+                  !existingLabels.has(normalizedSearch)
 
                 return (
                   <div
@@ -317,78 +366,121 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
                         </p>
                       )}
                     </div>
-                    <Select
-                      value={
-                        selectedLabel === null
-                          ? 'fallback'
-                          : `label:${selectedLabel}`
-                      }
-                      disabled={
-                        !canWrite || pending || !labels.data || labels.isError
-                      }
-                      onValueChange={(value) => {
-                        setDraft({
-                          sha: draft ? draft.sha : config.data.sha,
-                          branch: draft?.branch ?? config.data.branch,
-                          mapping: {
-                            ...mapping,
-                            [status.id]:
-                              value === 'fallback' ? null : value.slice(6),
-                          },
-                        })
-                        setNotice('')
+                    <Menu.FilterProvider
+                      filter={null}
+                      value={picker === status.id ? labelSearch : ''}
+                      onValueChange={(value, details) => {
+                        if (details.reason !== 'popup-close')
+                          setLabelSearch(value)
                       }}
                     >
-                      <SelectTrigger
-                        aria-label={`${t(status.title)} ${t('Status mapping')}`}
-                        className="w-64 max-w-full"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent container={dialog}>
-                        <SelectItem
-                          value="fallback"
-                          disabled={status.id !== 'backlog'}
-                        >
-                          {t(
-                            status.id === 'backlog'
-                              ? 'Fallback only'
-                              : 'Select a label',
-                          )}
-                        </SelectItem>
-                        {defaultLabel !== null && (
-                          <SelectItem value={`label:${defaultLabel}`}>
-                            {defaultLabel}
-                          </SelectItem>
-                        )}
-                        {selectedLabel !== null &&
-                          !isDefault &&
-                          !labels.data?.labels.some(
-                            (label) => label.name === selectedLabel,
-                          ) && (
-                            <SelectItem
-                              value={`label:${selectedLabel}`}
-                              disabled={
-                                !existingLabels.has(selectedLabel.toLowerCase())
-                              }
-                            >
-                              {selectedLabel}
-                            </SelectItem>
-                          )}
-                        {labels.data?.labels
-                          .filter(
-                            (label) => label.name.toLowerCase() !== defaultName,
+                      <Menu.Root
+                        modal={false}
+                        open={picker === status.id}
+                        onOpenChange={(isOpen) => {
+                          setPicker((current) =>
+                            isOpen
+                              ? status.id
+                              : current === status.id
+                                ? null
+                                : current,
                           )
-                          .map((label) => (
-                            <SelectItem
-                              key={label.id}
-                              value={`label:${label.name}`}
-                            >
-                              {label.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                          if (isOpen) setLabelSearch('')
+                        }}
+                        onOpenChangeComplete={(isOpen) => {
+                          const request = requestedLabel.current
+                          if (isOpen || request?.status !== status.id) return
+                          requestedLabel.current = null
+                          setLabelToCreate(request)
+                        }}
+                        disabled={
+                          !canWrite || pending || !labels.data || labels.isError
+                        }
+                      >
+                        <Menu.Trigger
+                          aria-label={`${t(status.title)} ${t('Status mapping')}`}
+                          className="flex h-9 w-64 max-w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        >
+                          <span className="truncate">
+                            {selectedLabel ?? t('Fallback only')}
+                          </span>
+                          <ChevronDownIcon
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        </Menu.Trigger>
+                        <Menu.Portal container={dialog}>
+                          <Menu.Positioner
+                            align="end"
+                            positionMethod="fixed"
+                            sideOffset={4}
+                            className="z-50"
+                          >
+                            <Menu.Popup className="flex max-h-[var(--available-height)] w-64 max-w-[85vw] flex-col overflow-hidden rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none">
+                              <Menu.Input
+                                aria-label={t('Search labels')}
+                                placeholder={t('Search labels')}
+                                className="mb-1 h-8 w-full shrink-0 rounded border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                              <Menu.List className="min-h-0 overflow-y-auto">
+                                <Menu.RadioGroup
+                                  value={selectedLabel}
+                                  onValueChange={(label: string | null) =>
+                                    chooseLabel(status.id, label)
+                                  }
+                                >
+                                  {choices.map((label) => (
+                                    <Menu.RadioItem
+                                      key={label}
+                                      value={label}
+                                      closeOnClick
+                                      disabled={
+                                        label !== null &&
+                                        label !== defaultLabel &&
+                                        !existingLabels.has(label.toLowerCase())
+                                      }
+                                      className={mappingOptionClass}
+                                    >
+                                      <span className="break-all">
+                                        {label ?? t('Fallback only')}
+                                      </span>
+                                      <Menu.RadioItemIndicator className="absolute right-2">
+                                        <CheckIcon
+                                          aria-hidden="true"
+                                          className="size-3.5"
+                                        />
+                                      </Menu.RadioItemIndicator>
+                                    </Menu.RadioItem>
+                                  ))}
+                                </Menu.RadioGroup>
+                                {canCreate && (
+                                  <Menu.Item
+                                    className={`${mappingOptionClass} break-all`}
+                                    onClick={() => {
+                                      requestedLabel.current = {
+                                        status: status.id,
+                                        name: proposedName,
+                                      }
+                                    }}
+                                  >
+                                    {t('Create "{{name}}"', {
+                                      name: proposedName,
+                                    })}
+                                  </Menu.Item>
+                                )}
+                              </Menu.List>
+                              {searching &&
+                                choices.length === 0 &&
+                                !canCreate && (
+                                  <Menu.Empty className="px-2 py-2 text-muted-foreground">
+                                    {t('No labels found.')}
+                                  </Menu.Empty>
+                                )}
+                            </Menu.Popup>
+                          </Menu.Positioner>
+                        </Menu.Portal>
+                      </Menu.Root>
+                    </Menu.FilterProvider>
                   </div>
                 )
               })}
@@ -488,6 +580,26 @@ export function RepositorySettings({ canWrite }: { canWrite: boolean }) {
           </div>
         )}
       </dialog>
+
+      {/* React dialog events bubble, so Create Label needs its own dialog tree. */}
+      {open && labelToCreate && (
+        <CreateLabelDialog
+          userId={userId}
+          repositoryId={repositoryId}
+          initialName={labelToCreate.name}
+          onCreated={(label) => chooseLabel(labelToCreate.status, label.name)}
+          onReload={async () =>
+            (await labels.refetch({ throwOnError: true })).data?.labels ?? []
+          }
+          onClose={(existingName) => {
+            if (existingName) {
+              setLabelSearch(existingName)
+              setPicker(labelToCreate.status)
+            }
+            setLabelToCreate(null)
+          }}
+        />
+      )}
     </>
   )
 }

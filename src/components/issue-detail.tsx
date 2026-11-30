@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Trans, useTranslation } from 'react-i18next'
+import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { RepositorySettingsLink } from '@/components/repository-settings'
 import { Button } from '@/components/ui/button'
 import {
@@ -34,6 +35,7 @@ import { useLocalDraft } from '@/lib/use-local-draft'
 import { useCommentChange } from '@/lib/use-comment-change'
 import { sameMarkdownContent } from '@/lib/markdown-safety'
 import type { IssueStatus } from '@/lib/issues'
+import type { RepositoryLabel } from '@/lib/use-create-label'
 
 /** Keep protected edits and comments while preserving search navigation back to the issue list. */
 export function IssueDetail({
@@ -67,6 +69,11 @@ export function IssueDetail({
   const [savingMetadata, setSavingMetadata] = useState(false)
   const metadataSubmitting = useRef(false)
   const [search, setSearch] = useState('')
+  const [labelToCreate, setLabelToCreate] = useState<string | null>(null)
+  const [labelAssignmentError, setLabelAssignmentError] = useState<{
+    name: string
+    reason?: string
+  } | null>(null)
   const commentDraft = useLocalDraft(userId, repository.id, number)
   const draftComment = commentDraft.value.body
   const [editingComment, setEditingComment] = useState<{
@@ -87,6 +94,7 @@ export function IssueDetail({
     selector,
   )
   const write = useIssueWrite(userId, repository.id, number)
+  const assignCreatedLabel = useIssueWrite(userId, repository.id, number)
   const commentWrite = useIssueComment(userId, repository.id, number)
   const commentChange = useCommentChange(userId, repository.id, number)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -174,6 +182,26 @@ export function IssueDetail({
 
   const issue = detail.data
   const mapped = issue ? getIssueStatus(issue, config.mapping) : null
+  const isMappedLabel = (name: string) =>
+    defaultStatuses.some(
+      (status) =>
+        status.state === 'open' &&
+        status.label?.toLowerCase() === name.toLowerCase(),
+    )
+  const proposedName = search.trim()
+  const matchingLabels = options.data?.labels.filter(
+    (label) =>
+      !isMappedLabel(label.name) &&
+      label.name.toLowerCase().includes(proposedName.toLowerCase()),
+  )
+  const canOfferLabelCreate =
+    options.isSuccess &&
+    !options.isFetching &&
+    !!proposedName &&
+    !isMappedLabel(proposedName) &&
+    !options.data.labels.some(
+      (label) => label.name.toLowerCase() === proposedName.toLowerCase(),
+    )
   const metadataChanges = {
     labels: [...metadataDrafts.labels].filter(
       ([name, selected]) =>
@@ -370,6 +398,24 @@ export function IssueDetail({
     } finally {
       metadataSubmitting.current = false
       setSavingMetadata(false)
+    }
+  }
+
+  /** Assign only the new label, leaving the other unsaved dropdown choices in place. */
+  async function addCreatedLabel(label: RepositoryLabel) {
+    setLabelAssignmentError(null)
+    setSearch(label.name)
+    try {
+      const accepted = await assignCreatedLabel.submit({
+        label: label.name,
+        remove: false,
+      })
+      if (!accepted) setLabelAssignmentError({ name: label.name })
+    } catch (error) {
+      setLabelAssignmentError({
+        name: label.name,
+        reason: error instanceof IssueReadError ? error.message : undefined,
+      })
     }
   }
 
@@ -1594,64 +1640,49 @@ export function IssueDetail({
                         )}
                         <div className="max-h-56 overflow-y-auto">
                           {kind === 'labels'
-                            ? options.data?.labels
-                                .filter(
-                                  (label) =>
-                                    !defaultStatuses.some(
-                                      (status) =>
-                                        status.state === 'open' &&
-                                        status.label?.toLowerCase() ===
-                                          label.name.toLowerCase(),
-                                    ),
-                                )
-                                .filter((label) =>
-                                  label.name
-                                    .toLowerCase()
-                                    .includes(search.toLowerCase()),
-                                )
-                                .map((label) => (
-                                  <label
-                                    key={label.id}
-                                    className="flex cursor-pointer items-center gap-2 rounded p-2 hover:bg-accent"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={
-                                        metadataDrafts.labels.get(label.name) ??
-                                        !!mapped?.labels.some(
-                                          (item) =>
-                                            item.id === label.id ||
-                                            item.name.toLowerCase() ===
-                                              label.name.toLowerCase(),
-                                        )
-                                      }
-                                      disabled={
-                                        !canWrite ||
-                                        editingTitle ||
-                                        write.isPending ||
-                                        commentWrite.isPending ||
-                                        detail.isFetching ||
-                                        !!options.error
-                                      }
-                                      onChange={(event) =>
-                                        changeMetadata(
-                                          'labels',
-                                          label.name,
-                                          event.target.checked,
-                                        )
-                                      }
-                                    />
-                                    <span
-                                      className="size-2 shrink-0 rounded-full"
-                                      style={{
-                                        backgroundColor: `#${label.color}`,
-                                      }}
-                                    />
-                                    <span className="break-all">
-                                      {label.name}
-                                    </span>
-                                  </label>
-                                ))
+                            ? matchingLabels?.map((label) => (
+                                <label
+                                  key={label.id}
+                                  className="flex cursor-pointer items-center gap-2 rounded p-2 hover:bg-accent"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      metadataDrafts.labels.get(label.name) ??
+                                      !!mapped?.labels.some(
+                                        (item) =>
+                                          item.id === label.id ||
+                                          item.name.toLowerCase() ===
+                                            label.name.toLowerCase(),
+                                      )
+                                    }
+                                    disabled={
+                                      !canWrite ||
+                                      editingTitle ||
+                                      write.isPending ||
+                                      commentWrite.isPending ||
+                                      detail.isFetching ||
+                                      !!options.error
+                                    }
+                                    onChange={(event) =>
+                                      changeMetadata(
+                                        'labels',
+                                        label.name,
+                                        event.target.checked,
+                                      )
+                                    }
+                                  />
+                                  <span
+                                    className="size-2 shrink-0 rounded-full"
+                                    style={{
+                                      backgroundColor: `#${label.color}`,
+                                    }}
+                                  />
+                                  <span className="break-all">
+                                    {label.name}
+                                  </span>
+                                </label>
+                              ))
                             : assigneeOptions
                                 .filter((user) =>
                                   user.login
@@ -1704,21 +1735,7 @@ export function IssueDetail({
                           {options.isSuccess &&
                             !options.isFetching &&
                             !(kind === 'labels'
-                              ? options.data.labels
-                                  .filter(
-                                    (label) =>
-                                      !defaultStatuses.some(
-                                        (status) =>
-                                          status.state === 'open' &&
-                                          status.label?.toLowerCase() ===
-                                            label.name.toLowerCase(),
-                                      ),
-                                  )
-                                  .some((label) =>
-                                    label.name
-                                      .toLowerCase()
-                                      .includes(search.toLowerCase()),
-                                  )
+                              ? matchingLabels?.length || canOfferLabelCreate
                               : assigneeOptions.some((user) =>
                                   user.login
                                     .toLowerCase()
@@ -1732,6 +1749,20 @@ export function IssueDetail({
                                 )}
                               </p>
                             )}
+
+                          {kind === 'labels' && canOfferLabelCreate && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={
+                                !canWrite || editingTitle || detail.isFetching
+                              }
+                              className="h-auto w-full justify-start whitespace-normal break-all px-2 py-2 text-left"
+                              onClick={() => setLabelToCreate(proposedName)}
+                            >
+                              {t('Create "{{name}}"', { name: proposedName })}
+                            </Button>
+                          )}
 
                           {/* Loading stays below the available options without blocking selection */}
                           {options.isFetching && (
@@ -1796,6 +1827,53 @@ export function IssueDetail({
                         )}
                       </fieldset>
                     )}
+                    {kind === 'labels' && labelToCreate !== null && (
+                      <CreateLabelDialog
+                        userId={userId}
+                        repositoryId={config.repositoryId}
+                        initialName={labelToCreate}
+                        assignToIssue
+                        isProtectedName={isMappedLabel}
+                        onCreated={addCreatedLabel}
+                        onReload={async () =>
+                          (await options.refetch({ throwOnError: true })).data
+                            ?.labels ?? []
+                        }
+                        onClose={(existingName) => {
+                          if (existingName) setSearch(existingName)
+                          setLabelToCreate(null)
+                        }}
+                      />
+                    )}
+                    {kind === 'labels' &&
+                      labelAssignmentError &&
+                      !mapped?.labels.some(
+                        (label) =>
+                          label.name.toLowerCase() ===
+                          labelAssignmentError.name.toLowerCase(),
+                      ) && (
+                        <div
+                          role="alert"
+                          className="mt-2 space-y-1 text-xs text-destructive"
+                        >
+                          <p>
+                            {t(
+                              'Label "{{name}}" was created, but could not be added to this issue.',
+                              { name: labelAssignmentError.name },
+                            )}
+                          </p>
+                          {labelAssignmentError.reason && (
+                            <p>
+                              <Trans
+                                i18nKey={labelAssignmentError.reason}
+                                components={{
+                                  settingsLink: <RepositorySettingsLink />,
+                                }}
+                              />
+                            </p>
+                          )}
+                        </div>
+                      )}
                   </dd>
                 </div>
               ))}

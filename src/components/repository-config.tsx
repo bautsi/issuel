@@ -94,6 +94,12 @@ export function RepositoryConfigProvider({
         (!workspaceMatch || config.data.validationErrors.length > 0) && (
           <div className="mb-3 flex justify-end">
             <RepositorySettings
+              canCreateLabel={
+                !!repository.permissions.push &&
+                repository.installations.some(
+                  (installation) => installation.permissions.issues === 'write',
+                )
+              }
               canWrite={
                 !!repository.permissions.push &&
                 repository.installations.some(

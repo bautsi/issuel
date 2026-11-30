@@ -1,4 +1,5 @@
 import { githubResponse, RepositoryError } from './repositories.ts'
+import { projectRepositoryLabel } from './repository-labels.ts'
 
 /** Accept only the public identity used by the reading view, including deleted accounts. */
 function readUser(value: unknown) {
@@ -371,21 +372,7 @@ export async function readIssueOptions(
         if (!user) throw new RepositoryError('github_invalid_response', 502)
         assignees.push(user)
       } else {
-        const label = value as Record<string, unknown> | null
-        if (
-          !label ||
-          !Number.isSafeInteger(label.id) ||
-          Number(label.id) <= 0 ||
-          typeof label.name !== 'string' ||
-          typeof label.color !== 'string' ||
-          !/^[a-f0-9]{6}$/i.test(label.color)
-        )
-          throw new RepositoryError('github_invalid_response', 502)
-        labels.push({
-          id: Number(label.id),
-          name: label.name,
-          color: label.color,
-        })
+        labels.push(projectRepositoryLabel(value))
       }
     }
     const next = link?.split(',').find((part) => /;\s*rel="next"/.test(part))
