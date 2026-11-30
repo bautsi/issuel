@@ -1,5 +1,5 @@
 statusLabels:
-  backlog: "status:backlog"
+  backlog: "bb"
   todo: "status:todo"
   inProgress: "status:in-progress"
   inReview: "status:in-review"
