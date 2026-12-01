@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
   SelectContent,
@@ -20,7 +21,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { getIssueStatus, IssueReadError } from '@/lib/issues'
+import { getIssueStatus, hasIssueStatus, IssueReadError } from '@/lib/issues'
+import { feedbackMessage, notify } from '@/lib/notify'
+import { useQueryErrorNotification } from '@/lib/use-query-error-notification'
 import {
   useRepositoryConfig,
   useRepositoryStatuses,
@@ -264,6 +267,12 @@ function IssueSearchGroup({
   }, [query.error, onSessionExpired])
   const pages = query.data?.pages ?? []
   const cached = !query.data && cachedIssues !== null
+  useQueryErrorNotification(
+    'Search failed',
+    query.error,
+    query.errorUpdatedAt,
+    expanded && (!!query.data || cached),
+  )
   const items = cached
     ? cachedIssues
         .filter(
@@ -342,13 +351,12 @@ function IssueSearchGroup({
               {t('Refreshing…')}
             </p>
           )}
-          {query.isError && (
-            <p
-              role="alert"
-              className="border-t px-4 py-3 text-sm text-destructive"
-            >
-              {t(query.error.message)}
-            </p>
+          {query.isError && !query.data && !cached && (
+            <FeedbackAlert
+              className="mx-4 my-3"
+              title={t('Search unavailable')}
+              description={feedbackMessage(query.error)}
+            />
           )}
           {query.isPaused && query.data && (
             <p
@@ -484,6 +492,13 @@ export function Workspace({
     !groupByStatus,
   )
   const searchRefreshing = useRef(false)
+  const activeSearch = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    activeSearch.current = searchIdentity
+    return () => {
+      activeSearch.current = null
+    }
+  }, [searchIdentity])
   useLayoutEffect(() => {
     const positions = scrollPositions.current
     window.scrollTo(0, positions.get(repository.id) ?? 0)
@@ -650,7 +665,11 @@ export function Workspace({
     searchRefreshing.current = true
     setSearchFailure(null)
     try {
-      const latestConfig = await config.refetch({ throwOnError: true })
+      const latestConfig = await config.refetch()
+      if (latestConfig.error) {
+        if (hasIssueStatus(latestConfig.error, 401)) onSessionExpired()
+        return
+      }
       if (latestConfig.data?.sha !== config.data.sha) return
       if (groupByStatus)
         await client.refetchQueries(
@@ -658,7 +677,7 @@ export function Workspace({
             queryKey: ['github', userId, repository.id, 'issue-search'],
             type: 'active',
           },
-          { cancelRefetch: false, throwOnError: true },
+          { cancelRefetch: false },
         )
       else await search.refresh()
     } catch (error) {
@@ -668,8 +687,11 @@ export function Workspace({
           : new IssueReadError(
               'Issue content could not be loaded. Please retry shortly.',
             )
+      if (activeSearch.current !== searchIdentity) return
       if (failure.status === 401) onSessionExpired()
-      setSearchFailure({ identity: searchIdentity, error: failure })
+      else if (search.data || cachedOpenMatches !== null)
+        notify.error('Search failed', failure)
+      else setSearchFailure({ identity: searchIdentity, error: failure })
     } finally {
       searchRefreshing.current = false
     }
@@ -688,7 +710,11 @@ export function Workspace({
     setRefreshing(true)
     setRefreshError(null)
     try {
-      await config.refetch({ throwOnError: true })
+      const latestConfig = await config.refetch()
+      if (latestConfig.error) {
+        if (hasIssueStatus(latestConfig.error, 401)) onSessionExpired()
+        return
+      }
       const results = await Promise.allSettled(
         [
           open,
@@ -704,35 +730,24 @@ export function Workspace({
                 stored.preferences.expandedGroups[id] && query.data,
             )
             .map(([, query]) => query),
-        ].map(async (query) => {
-          try {
-            return await query.refresh()
-          } catch (error) {
-            if (error instanceof IssueReadError && error.status === 401)
-              onSessionExpired()
-            throw error
-          }
-        }),
+        ].map((query) => query.refresh()),
       )
-      const failure = results.find((result) => result.status === 'rejected')
-      if (failure)
-        setRefreshError(
-          failure.reason instanceof IssueReadError
-            ? failure.reason
+      if (activeSearch.current === null) return
+      const failures = results.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason as unknown] : [],
+      )
+      if (failures.some((error) => hasIssueStatus(error, 401))) {
+        onSessionExpired()
+      } else if (failures.length) {
+        const error =
+          failures[0] instanceof IssueReadError
+            ? failures[0]
             : new IssueReadError(
                 'Issues could not be loaded. Please retry shortly.',
-              ),
-        )
-    } catch (error) {
-      if (error instanceof IssueReadError && error.status === 401)
-        onSessionExpired()
-      setRefreshError(
-        error instanceof IssueReadError
-          ? error
-          : new IssueReadError(
-              'Unable to load repository config. Check your connection and retry.',
-            ),
-      )
+              )
+        if (open.data) notify.error('Issue refresh failed', error)
+        else setRefreshError(error)
+      }
     } finally {
       refreshPending.current = false
       setRefreshing(false)
@@ -808,22 +823,32 @@ export function Workspace({
     searchFailure?.identity === searchIdentity
       ? searchFailure.error
       : search.error
+  const hasSearchData = !!search.data || showingCachedOpen
+  useQueryErrorNotification(
+    'Search failed',
+    search.error,
+    search.errorUpdatedAt,
+    search.active && !groupByStatus && hasSearchData,
+  )
+  const openError = open.data ? open.error : (refreshError ?? open.error)
   const searchPagination =
-    search.hasNextPage || search.isError ? (
+    search.hasNextPage || searchError ? (
       <Button
         variant="outline"
         className="h-11 w-full rounded-none border-x-0 border-b-0 text-xs"
         disabled={search.isFetching || search.isRefreshing || search.isPaused}
         onClick={() =>
-          void (search.data
-            ? search.fetchNextPage({ cancelRefetch: false })
-            : search.refetch())
+          void (searchFailure?.identity === searchIdentity
+            ? refreshSearch()
+            : search.data && (!searchError || search.isFetchNextPageError)
+              ? search.fetchNextPage({ cancelRefetch: false })
+              : search.refetch())
         }
       >
         {t(
           search.isFetching
             ? 'Loading…'
-            : search.isError
+            : searchError
               ? 'Retry failed page'
               : 'Load more…',
         )}
@@ -933,17 +958,6 @@ export function Workspace({
             )}
           </div>
         </div>
-
-        {!search.active && refreshError && (
-          <p
-            role="alert"
-            title={t(refreshError.message)}
-            className="max-w-xs text-xs text-destructive"
-          >
-            {t('Issue refresh failed. Please retry.')}
-            {refreshError.status === 429 && ` ${t(refreshError.message)}`}
-          </p>
-        )}
       </header>
 
       {/* Read-only repositories do not offer write controls */}
@@ -1075,8 +1089,11 @@ export function Workspace({
                 </p>
               )}
               {search.labels.isError && (
-                <div role="alert" className="p-2 text-xs text-destructive">
-                  <p>{t(search.labels.error.message)}</p>
+                <FeedbackAlert
+                  className="m-2"
+                  title={t('Could not load search labels')}
+                  description={feedbackMessage(search.labels.error)}
+                >
                   <Button
                     variant="outline"
                     className="mt-2 h-8 text-xs"
@@ -1087,7 +1104,7 @@ export function Workspace({
                   >
                     {t('Retry')}
                   </Button>
-                </div>
+                </FeedbackAlert>
               )}
               {search.labels.data?.labels
                 .filter(
@@ -1206,14 +1223,6 @@ export function Workspace({
         {/* Every grouped search owns its status query and pagination, regardless of filter type */}
         {search.active && groupByStatus && (
           <>
-            {searchFailure?.identity === searchIdentity && (
-              <p
-                role="alert"
-                className="border-t px-4 py-3 text-sm text-destructive"
-              >
-                {t(searchFailure.error.message)}
-              </p>
-            )}
             {groups
               .filter(
                 (group) => searchStatus === 'all' || group.id === searchStatus,
@@ -1263,7 +1272,7 @@ export function Workspace({
         {search.active && !groupByStatus && (
           <div aria-busy={search.isFetching || search.isRefreshing}>
             {/* Complete Open cache can supply this exact status while its first search page loads */}
-            {!showingCachedOpen && !search.data && !search.isError ? (
+            {!hasSearchData && !searchError ? (
               <p
                 role="status"
                 className="border-t px-4 py-8 text-sm text-muted-foreground"
@@ -1314,13 +1323,12 @@ export function Workspace({
                     )}
                   </p>
                 )}
-                {searchError && (
-                  <div
-                    role="alert"
-                    className="border-t px-4 py-3 text-sm text-destructive"
-                  >
-                    {t(searchError.message)}
-                  </div>
+                {searchError && !hasSearchData && (
+                  <FeedbackAlert
+                    className="mx-4 my-3"
+                    title={t('Search unavailable')}
+                    description={feedbackMessage(searchError)}
+                  />
                 )}
                 {search.isPaused && (
                   <p
@@ -1355,7 +1363,7 @@ export function Workspace({
         {/* The original grouped list resumes when search and filters are cleared */}
         {!search.active && (
           <>
-            {!open.data && !open.isError && (
+            {!open.data && !openError && (
               <div
                 role="status"
                 className="flex min-h-72 flex-col items-center justify-center gap-4 border-t"
@@ -1397,27 +1405,31 @@ export function Workspace({
                   })}
               </div>
             )}
-            {open.isError && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm"
+            {openError && (
+              <FeedbackAlert
+                className="mx-4 my-3"
+                title={t(
+                  open.data
+                    ? 'The Open list is incomplete.'
+                    : 'Issues could not be loaded',
+                )}
+                description={feedbackMessage(openError)}
               >
-                <p className="text-destructive">
-                  {t(open.error.message)} {t('The Open list is incomplete.')}
-                </p>
                 <Button
                   variant="outline"
                   className="h-8 text-xs"
                   disabled={listRefreshing || open.isFetching || open.isPaused}
                   onClick={() =>
-                    void (open.data
-                      ? open.fetchNextPage({ cancelRefetch: false })
-                      : open.refetch())
+                    void (refreshError
+                      ? refreshIssues()
+                      : open.data
+                        ? open.fetchNextPage({ cancelRefetch: false })
+                        : open.refetch())
                   }
                 >
                   {t(open.isFetching ? 'Retrying…' : 'Retry failed page')}
                 </Button>
-              </div>
+              </FeedbackAlert>
             )}
 
             {/* Conflicting issues remain visible without selecting a status for them */}
@@ -1604,16 +1616,25 @@ export function Workspace({
                                 )}
                               </p>
                             )}
-                            {(query.isError || query.isPaused) && (
+                            {query.isError && (
+                              <FeedbackAlert
+                                className="mx-4 my-3"
+                                title={t(
+                                  query.data
+                                    ? 'Closed results are incomplete.'
+                                    : 'Closed issues could not be loaded',
+                                )}
+                                description={feedbackMessage(query.error)}
+                              />
+                            )}
+                            {!query.isError && query.isPaused && (
                               <p
-                                role={query.isError ? 'alert' : 'status'}
+                                role="status"
                                 className="border-t px-4 py-3 text-xs text-muted-foreground"
                               >
-                                {query.isError
-                                  ? `${t(query.error.message)} ${t('Closed results are incomplete.')}`
-                                  : t(
-                                      'Offline; loading paused. Closed results are incomplete.',
-                                    )}
+                                {t(
+                                  'Offline; loading paused. Closed results are incomplete.',
+                                )}
                               </p>
                             )}
                             {(query.isError || query.hasNextPage) && (

@@ -10,6 +10,7 @@ import {
   useBlocker,
 } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Workspace } from '@/components/workspace'
 import { IssueDetail } from '@/components/issue-detail'
@@ -256,7 +257,7 @@ export function WorkspaceSelector({
         }
         if (!signal.aborted)
           setError(
-            failure instanceof Error
+            failure instanceof IssueReadError
               ? failure.message
               : 'Unable to load repositories. Please retry.',
           )
@@ -421,28 +422,28 @@ export function WorkspaceSelector({
           </div>
         )}
         {error && (
-          <div className="mt-3 px-2">
-            <p role="alert" className="text-xs leading-5 text-destructive">
-              {t(error)}
-            </p>
+          <FeedbackAlert
+            className="mt-3"
+            title={t('Repositories unavailable')}
+            description={t(error)}
+          >
             <Button
-              className="mt-3 h-8 text-xs"
+              className="h-8 text-xs"
               variant="outline"
               onClick={refreshRepositories}
             >
               {t('Retry')}
             </Button>
-          </div>
+          </FeedbackAlert>
         )}
         {revoked && !loading && (
-          <p
-            role="alert"
-            className="mt-3 px-2 text-xs leading-5 text-destructive"
-          >
-            {t(
+          <FeedbackAlert
+            className="mt-3"
+            title={t('Repository unavailable')}
+            description={t(
               'Repository unavailable or access revoked. Choose another repository.',
             )}
-          </p>
+          />
         )}
 
         {/* Available repositories are always one click away */}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { IssueReadError } from '@/lib/issues'
+import { hasIssueStatus, IssueReadError } from '@/lib/issues'
 import { sameMarkdownContent } from '@/lib/markdown-safety'
+import { notify } from '@/lib/notify'
 import type { IssueDetail } from '@/lib/use-issue-detail'
 import { DescriptionSaveError, useIssueWrite } from '@/lib/use-issue-write'
 
@@ -11,7 +12,7 @@ type Draft = {
   latestRemote: string | null
   safe: boolean
   saving: boolean
-  error: string | null
+  error: IssueReadError | null
 }
 
 /** Keep Markdown edits local until explicit Save, retaining drafts on failed or conflicting writes. */
@@ -23,10 +24,8 @@ export function useIssueDescription(
 ) {
   const client = useQueryClient()
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [saved, setSaved] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [failure, setFailure] = useState<{
-    operation: 'save' | 'cancel'
     retryAt: number
   } | null>(null)
   const current = useRef<Draft | null>(null)
@@ -51,7 +50,6 @@ export function useIssueDescription(
   /** Capture a provider body once; cache refreshes never replace an open editor's baseline. */
   function open(issue: IssueDetail) {
     if (current.current || !canWrite) return
-    setSaved(false)
     const body = issue.body ?? ''
     update({
       baseline: body,
@@ -114,12 +112,12 @@ export function useIssueDescription(
         })
         if (!mounted.current || !current.current) return
         if (!accepted)
-          throw new Error(
+          throw new IssueReadError(
             'Description could not be saved. Your local draft is retained.',
           )
+        notify.success('Description saved')
         if (current.current.localDraft === snapshot.localDraft) {
           update(null)
-          setSaved(true)
           return
         }
         // Do not replace localDraft: the user may have typed or undone text while PATCH was pending.
@@ -135,30 +133,26 @@ export function useIssueDescription(
           error instanceof DescriptionSaveError ? error.latestRemote : undefined
         const latestRemote =
           remote !== undefined && remote !== baseline ? remote : null
-        const retryable =
-          !(error instanceof IssueReadError) ||
-          error.status === 429 ||
-          error.status >= 500
+        const persistent =
+          latestRemote !== null || hasIssueStatus(error, 401, 409)
+        if (!persistent)
+          notify.error(
+            'Could not save description',
+            error,
+            'Description could not be saved. Your local draft is retained.',
+          )
         update({
           ...current.current,
           saving: false,
           latestRemote,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Description could not be saved. Your local draft is retained.',
-        })
-        setFailure(
-          latestRemote === null && retryable
-            ? {
-                operation: 'save',
-                retryAt:
-                  error instanceof IssueReadError && error.retryAt > Date.now()
-                    ? error.retryAt
-                    : 0,
-              }
+          error: persistent
+            ? error instanceof IssueReadError
+              ? error
+              : new IssueReadError(
+                  'Description could not be saved. Your local draft is retained.',
+                )
             : null,
-        )
+        })
       } finally {
         inFlight.current = false
       }
@@ -184,7 +178,6 @@ export function useIssueDescription(
     } catch (error) {
       if (mounted.current)
         setFailure({
-          operation: 'cancel',
           retryAt:
             error instanceof IssueReadError && error.retryAt > Date.now()
               ? error.retryAt
@@ -200,34 +193,9 @@ export function useIssueDescription(
   async function close() {
     if (!current.current || inFlight.current) return
     update(null)
-    setSaved(false)
     await refreshRemote()
   }
 
-  /** Retry only the interrupted explicit operation, retaining its baseline and existing write safeguards. */
-  async function retry() {
-    if (!failure || inFlight.current) return
-    if (failure.operation === 'cancel') await refreshRemote()
-    else await save()
-  }
-
-  const status = !draft
-    ? saved
-      ? 'Saved'
-      : null
-    : canceling
-      ? 'Loading…'
-      : draft.latestRemote !== null
-        ? 'Conflict'
-        : !draft.safe
-          ? 'Unsafe Conversion'
-          : draft.saving
-            ? 'Saving'
-            : draft.error
-              ? 'Save Failed'
-              : draft.localDraft !== draft.baseline
-                ? 'Unsaved'
-                : null
   const dirty =
     draft !== null &&
     (draft.localDraft !== draft.baseline ||
@@ -238,7 +206,6 @@ export function useIssueDescription(
 
   return {
     draft,
-    status,
     dirty,
     canceling,
     failure,
@@ -247,6 +214,6 @@ export function useIssueDescription(
     safety,
     save,
     close,
-    retry,
+    refreshRemote,
   }
 }

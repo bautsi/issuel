@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Trans, useTranslation } from 'react-i18next'
 import { RepositorySettingsLink } from '@/components/repository-settings'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
   SelectContent,
@@ -10,13 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { IssueReadError } from '@/lib/issues'
+import { hasIssueStatus, IssueReadError } from '@/lib/issues'
 import { useRepositoryStatuses } from '@/lib/use-repository-config'
 import type { IssueStatus } from '@/lib/issues'
-import { useIssueWrite } from '@/lib/use-issue-write'
+import { missingStatusLabelMessage, useIssueWrite } from '@/lib/use-issue-write'
 import { MarkdownEditor } from '@/components/markdown-editor'
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes'
 import { useLocalDraft } from '@/lib/use-local-draft'
+import { notify } from '@/lib/notify'
 
 /** Recover local fields with dialog-contained controls and explicit discard or creation. */
 export function NewIssue({
@@ -31,20 +33,24 @@ export function NewIssue({
   onSessionExpired: () => void
 }) {
   const { t } = useTranslation()
+  const titleErrorId = useId()
   const defaultStatuses = useRepositoryStatuses()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   const mounted = useRef(true)
   const draft = useLocalDraft(userId, repositoryId)
   const { title, body, status } = draft.value
+  const invalidTitle = !!title && !title.trim()
   const hasDraft = !!title || !!body || status !== 'backlog'
   const write = useIssueWrite(userId, repositoryId)
   const unsavedRef = useUnsavedChanges(
     draft.pending ||
       (!!draft.error && (!!title || !!body || status !== 'backlog')),
   )
-  const denied =
-    write.error instanceof IssueReadError && write.error.status === 403
+  const denied = hasIssueStatus(write.error, 403)
+  const blocked =
+    hasIssueStatus(write.error, 401, 403) ||
+    write.error?.message === missingStatusLabelMessage
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -65,6 +71,7 @@ export function NewIssue({
     if (!draft.ready || draft.clearing || write.isPending) return
     if (!(await draft.clear()) || !mounted.current) return
     unsavedRef.current = false
+    if (write.isSuccess) write.reset()
     dialog?.close()
   }
 
@@ -75,12 +82,14 @@ export function NewIssue({
       draft.clearing ||
       !title.trim() ||
       write.isPending ||
+      write.isSuccess ||
       denied
     )
       return
     try {
       const issue = await write.submit({ title, body, status })
-      if (!issue) return
+      if (!issue || !mounted.current) return
+      notify.success('Issue created')
       if (!(await draft.clear(draft.value))) return
       if (!mounted.current) return
       unsavedRef.current = false
@@ -92,8 +101,16 @@ export function NewIssue({
           state: { userId, repositoryId },
         },
       )
-    } catch {
-      /* The mutation retains its safe error and the complete draft. */
+    } catch (error) {
+      if (
+        mounted.current &&
+        !hasIssueStatus(error, 401, 403) &&
+        !(
+          error instanceof IssueReadError &&
+          error.message === missingStatusLabelMessage
+        )
+      )
+        notify.error('Could not create issue', error)
     }
   }
 
@@ -135,6 +152,8 @@ export function NewIssue({
             <input
               autoFocus
               required
+              aria-invalid={invalidTitle}
+              aria-describedby={invalidTitle ? titleErrorId : undefined}
               value={title}
               disabled={
                 !draft.ready || draft.clearing || write.isPending || denied
@@ -144,6 +163,11 @@ export function NewIssue({
               }
               className="mt-2 block w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
+            {invalidTitle && (
+              <span id={titleErrorId} className="mt-1 block text-destructive">
+                {t('Enter an issue title.')}
+              </span>
+            )}
           </label>
           {/* Shared description editor submits only its controlled Markdown string. */}
           <div className="space-y-2">
@@ -195,9 +219,11 @@ export function NewIssue({
             </p>
           )}
           {draft.error && (
-            <p role="alert" className="text-xs text-destructive">
-              {t(draft.error)}
-            </p>
+            <FeedbackAlert
+              variant="warning"
+              title={t('Local draft needs attention')}
+              description={t(draft.error)}
+            />
           )}
           {write.isSuccess && write.data && (
             <p role="status" className="text-xs text-muted-foreground">
@@ -211,13 +237,16 @@ export function NewIssue({
               </a>
             </p>
           )}
-          {write.error && (
-            <p role="alert" className="text-xs text-destructive">
-              <Trans
-                i18nKey={write.error.message}
-                components={{ settingsLink: <RepositorySettingsLink /> }}
-              />
-            </p>
+          {blocked && write.error && (
+            <FeedbackAlert
+              title={t('Could not create issue')}
+              description={
+                <Trans
+                  i18nKey={write.error.message}
+                  components={{ settingsLink: <RepositorySettingsLink /> }}
+                />
+              }
+            />
           )}
           <div className="flex justify-end gap-2">
             <Button
@@ -235,6 +264,7 @@ export function NewIssue({
                 draft.clearing ||
                 !title.trim() ||
                 write.isPending ||
+                write.isSuccess ||
                 denied
               }
             >

@@ -24,6 +24,10 @@ export class IssueReadError extends Error {
   }
 }
 
+export function hasIssueStatus(error: unknown, ...statuses: number[]) {
+  return error instanceof IssueReadError && statuses.includes(error.status)
+}
+
 /** Request the selected Closed ordering and validate pages without discarding earlier accepted results. */
 export async function fetchIssuePage(
   userId: string,

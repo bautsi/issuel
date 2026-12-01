@@ -15,6 +15,11 @@ type Write =
   | { assignee: string; remove: boolean }
   | { body: string; baseline: string }
 
+export const missingStatusLabelMessage =
+  'The mapped status label does not exist. Select an existing label in repository settings.'
+export const invalidDuplicateTargetMessage =
+  'Choose another accessible issue number in this repository.'
+
 /** Carry a freshly verified remote body separately from an ordinary or uncertain write failure. */
 export class DescriptionSaveError extends IssueReadError {
   latestRemote?: string
@@ -93,8 +98,7 @@ export function useIssueWrite(
               'Conflicting Open status labels must be resolved in GitHub before changing Open status.',
             reopen_before_changing_reason:
               'Reopen this issue before choosing another closed reason.',
-            invalid_duplicate_target:
-              'Choose another accessible issue number in this repository.',
+            invalid_duplicate_target: invalidDuplicateTargetMessage,
             issue_not_found:
               'Issue not found or no longer accessible. Pull requests are not supported here.',
             invalid_issue_write:
@@ -111,8 +115,7 @@ export function useIssueWrite(
               'The remote description changed. Your local draft has not been saved.',
             status_label_protected:
               'Status labels can only be changed through Status.',
-            mapped_label_missing:
-              'The mapped status label does not exist. Select an existing label in repository settings.',
+            mapped_label_missing: missingStatusLabelMessage,
             config_mapping_invalid:
               'Status mapping is invalid. Select distinct existing labels for all required statuses.',
             config_yaml_invalid:

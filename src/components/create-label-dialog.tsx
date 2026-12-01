@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   ColorPicker,
   ColorPickerArea,
@@ -14,6 +15,7 @@ import {
   ColorPickerView,
 } from '@/components/ui/color-picker'
 import { IssueReadError } from '@/lib/issues'
+import { feedbackMessage, notify } from '@/lib/notify'
 import { useCreateLabel } from '@/lib/use-create-label'
 import type { RepositoryLabel } from '@/lib/use-create-label'
 
@@ -56,6 +58,7 @@ export function CreateLabelDialog({
 }) {
   const { t } = useTranslation()
   const heading = useId()
+  const nameErrorId = useId()
   const colorInputId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const busy = useRef(false)
@@ -77,25 +80,32 @@ export function CreateLabelDialog({
   const create = useCreateLabel(userId, repositoryId)
   const trimmedName = name.trim()
   const hex = labelColorHex(color.input)
+  const error = create.error instanceof IssueReadError ? create.error : null
+  const sameName =
+    create.variables?.name.toLowerCase() === trimmedName.toLowerCase()
   const nameError =
-    !trimmedName || /\p{Cc}/u.test(name)
+    !trimmedName ||
+    /\p{Cc}/u.test(name) ||
+    (sameName && error?.message === 'Enter a valid label name.')
       ? 'Enter a valid label name.'
       : isProtectedName?.(trimmedName)
         ? 'Status labels can only be changed through Status.'
         : ''
-  const colorError = hex ? '' : 'Enter a six-digit HEX color.'
-  const error = create.error instanceof IssueReadError ? create.error : null
+  const colorError =
+    !hex ||
+    (create.variables?.color === hex &&
+      error?.message === 'Enter a six-digit HEX color.')
+      ? 'Enter a six-digit HEX color.'
+      : ''
   const retryAt = Math.max(
     error?.status === 429 ? error.retryAt : 0,
     feedback?.retryAt ?? 0,
   )
   const working = operation !== null
   const rateLimited = retryAt > waitedUntil
-  const blocked =
-    [401, 403, 404].some((status) => status === error?.status) || rateLimited
+  const accessBlocked = !!error && [401, 403, 404].includes(error.status)
+  const blocked = accessBlocked || rateLimited
   const needsReload = !!error && (error.status === 409 || error.status >= 500)
-  const sameName =
-    create.variables?.name.toLowerCase() === trimmedName.toLowerCase()
 
   useEffect(() => {
     const element = dialog.current
@@ -122,6 +132,7 @@ export function CreateLabelDialog({
       busy.current ||
       nameError ||
       !hex ||
+      colorError ||
       blocked ||
       isBeforeRetryDeadline(retryAt) ||
       (needsReload && sameName)
@@ -131,17 +142,31 @@ export function CreateLabelDialog({
     setOperation('create')
     setFeedback(undefined)
     try {
-      const label = await create.mutateAsync({
-        name: trimmedName,
-        color: hex,
-        description: description.trim() || undefined,
-      })
-      if (!dialog.current?.open) return
+      const label = await create
+        .mutateAsync({
+          name: trimmedName,
+          color: hex,
+          description: description.trim() || undefined,
+        })
+        .catch((failure: unknown) => {
+          if (
+            dialog.current?.open &&
+            !(
+              failure instanceof IssueReadError &&
+              ([401, 403, 404, 409].includes(failure.status) ||
+                failure.message === 'Enter a valid label name.' ||
+                failure.message === 'Enter a six-digit HEX color.')
+            )
+          )
+            notify.error('Could not create label', failure)
+          return null
+        })
+      if (!label || !dialog.current?.open) return
       if (assignToIssue) setOperation('assign')
       await onCreated(label)
+      if (!assignToIssue && dialog.current?.open)
+        notify.success('Label created')
       if (dialog.current?.open) close()
-    } catch {
-      // The mutation exposes the creation error. Callers handle their follow-up separately.
     } finally {
       busy.current = false
       setOperation(null)
@@ -172,10 +197,7 @@ export function CreateLabelDialog({
       }
     } catch (error) {
       setFeedback({
-        message:
-          error instanceof IssueReadError
-            ? error.message
-            : 'Could not reload repository labels.',
+        message: feedbackMessage(error, 'Could not reload repository labels.'),
         error: true,
         retryAt:
           error instanceof IssueReadError && error.status === 429
@@ -216,12 +238,13 @@ export function CreateLabelDialog({
               autoFocus
               required
               aria-invalid={!!nameError}
+              aria-describedby={nameError ? nameErrorId : undefined}
               value={name}
               onChange={(event) => setName(event.target.value)}
               className={inputClass}
             />
             {nameError && (
-              <span className="mt-1 block text-destructive">
+              <span id={nameErrorId} className="mt-1 block text-destructive">
                 {t(nameError)}
               </span>
             )}
@@ -310,18 +333,35 @@ export function CreateLabelDialog({
             />
           </label>
         </fieldset>
-        {create.error && (
-          <p role="alert" className="mt-4 text-xs text-destructive">
-            {t(create.error.message)}
+        {error && (accessBlocked || error.status === 409) && (
+          <FeedbackAlert
+            className="mt-4"
+            title={t('Could not create label')}
+            description={feedbackMessage(error)}
+          />
+        )}
+        {needsReload && sameName && error?.status !== 409 && (
+          <FeedbackAlert
+            className="mt-4"
+            variant="warning"
+            title={t('Label list needs to be reloaded')}
+          />
+        )}
+        {rateLimited && (
+          <p role="status" className="mt-4 text-xs text-muted-foreground">
+            {t('Retry after {{date}}', {
+              date: new Date(retryAt).toLocaleString(),
+            })}
           </p>
         )}
-        {feedback && (
-          <p
-            role={feedback.error ? 'alert' : 'status'}
-            className="mt-4 text-xs"
-          >
-            {t(feedback.message)}
-          </p>
+        {feedback?.error ? (
+          <FeedbackAlert className="mt-4" title={feedback.message} />
+        ) : (
+          feedback && (
+            <p role="status" className="mt-4 text-xs">
+              {t(feedback.message)}
+            </p>
+          )
         )}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           {needsReload && (

@@ -3,13 +3,16 @@ import type { ReactNode } from 'react'
 import { useMatch } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RepositorySettings } from '@/components/repository-settings'
 import {
   RepositoryConfigContext,
   useRepositoryConfigQuery,
 } from '@/lib/use-repository-config'
-import { IssueReadError } from '@/lib/issues'
+import { hasIssueStatus } from '@/lib/issues'
+import { feedbackMessage } from '@/lib/notify'
+import { useQueryErrorNotification } from '@/lib/use-query-error-notification'
 
 /** Keep the workspace skeleton while config loads and retain settings for mapping repair. */
 export function RepositoryConfigProvider({
@@ -30,28 +33,28 @@ export function RepositoryConfigProvider({
   const { t } = useTranslation()
   const workspaceMatch = useMatch('/workspace/:owner/:repo')
   const config = useRepositoryConfigQuery(userId, repository?.id ?? null)
+  useQueryErrorNotification(
+    'Could not refresh repository config',
+    config.error,
+    config.errorUpdatedAt,
+    !!config.data,
+  )
   useEffect(() => {
-    if (
-      !config.data &&
-      config.error instanceof IssueReadError &&
-      config.error.status === 401
-    )
-      onSessionExpired()
+    if (!config.data && hasIssueStatus(config.error, 401)) onSessionExpired()
   }, [config.data, config.error, onSessionExpired])
   if (!repository) return children
   return (
     <RepositoryConfigContext value={config}>
       {/* Read failures never fall back to product defaults */}
-      {config.error && (
-        <div role="alert" className="mb-4 space-y-3 text-sm text-destructive">
-          <p>{t(config.error.message)}</p>
-          {config.data && (
-            <p>
-              {t(
-                'Showing the last loaded repository config until reload succeeds.',
-              )}
-            </p>
+      {config.error && (!config.data || hasIssueStatus(config.error, 401)) && (
+        <FeedbackAlert
+          className="mb-4"
+          title={t('Repository config unavailable')}
+          description={feedbackMessage(
+            config.error,
+            'Unable to load repository config. Check your connection and retry.',
           )}
+        >
           <Button
             variant="outline"
             disabled={config.isFetching}
@@ -59,7 +62,7 @@ export function RepositoryConfigProvider({
           >
             {t('Reload remote config')}
           </Button>
-        </div>
+        </FeedbackAlert>
       )}
       {!config.data && !config.error && (
         <div role="status" aria-busy="true">
@@ -112,11 +115,12 @@ export function RepositoryConfigProvider({
         )}
       {config.data && config.data.validationErrors.length === 0 && children}
       {config.data && config.data.validationErrors.length > 0 && (
-        <p role="alert">
-          {t(
+        <FeedbackAlert
+          title={t('Status mapping needs attention')}
+          description={t(
             'Status mapping is invalid. Select distinct existing labels for all required statuses.',
           )}
-        </p>
+        />
       )}
     </RepositoryConfigContext>
   )

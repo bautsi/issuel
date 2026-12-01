@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { RepositorySettingsLink } from '@/components/repository-settings'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
   SelectContent,
@@ -21,14 +22,20 @@ import {
 import { StatusIcon } from '@/components/workspace'
 import { IssueMarkdown } from '@/components/issue-markdown'
 import { MarkdownEditor } from '@/components/markdown-editor'
-import { getIssueStatus, IssueReadError } from '@/lib/issues'
+import { getIssueStatus, hasIssueStatus, IssueReadError } from '@/lib/issues'
+import { feedbackMessage, notify } from '@/lib/notify'
 import {
   useRepositoryConfig,
   useRepositoryStatuses,
 } from '@/lib/use-repository-config'
 import { useIssueDetail } from '@/lib/use-issue-detail'
 import type { CommentsPage } from '@/lib/use-issue-detail'
-import { useIssueComment, useIssueWrite } from '@/lib/use-issue-write'
+import {
+  invalidDuplicateTargetMessage,
+  missingStatusLabelMessage,
+  useIssueComment,
+  useIssueWrite,
+} from '@/lib/use-issue-write'
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes'
 import { useIssueDescription } from '@/lib/use-issue-description'
 import { useLocalDraft } from '@/lib/use-local-draft'
@@ -62,6 +69,7 @@ export function IssueDetail({
   const location = useLocation()
   const [selector, setSelector] = useState<'labels' | 'assignees' | null>(null)
   const selectorRef = useRef<HTMLDivElement>(null)
+  const mounted = useRef(false)
   const [metadataDrafts, setMetadataDrafts] = useState({
     labels: new Map<string, boolean>(),
     assignees: new Map<string, boolean>(),
@@ -70,10 +78,6 @@ export function IssueDetail({
   const metadataSubmitting = useRef(false)
   const [search, setSearch] = useState('')
   const [labelToCreate, setLabelToCreate] = useState<string | null>(null)
-  const [labelAssignmentError, setLabelAssignmentError] = useState<{
-    name: string
-    reason?: string
-  } | null>(null)
   const commentDraft = useLocalDraft(userId, repository.id, number)
   const draftComment = commentDraft.value.body
   const [editingComment, setEditingComment] = useState<{
@@ -101,6 +105,18 @@ export function IssueDetail({
   const [draftTitle, setDraftTitle] = useState('')
   const [targetStatus, setTargetStatus] = useState<IssueStatus | ''>('')
   const [duplicateNumber, setDuplicateNumber] = useState('')
+  const invalidDuplicateNumber =
+    !/^[1-9]\d*$/.test(duplicateNumber) ||
+    !Number.isSafeInteger(Number(duplicateNumber)) ||
+    Number(duplicateNumber) === number
+  const duplicateTargetRejected =
+    write.error?.message === invalidDuplicateTargetMessage &&
+    write.variables &&
+    'duplicateNumber' in write.variables &&
+    write.variables.duplicateNumber === Number(duplicateNumber)
+  const duplicateError =
+    (!!duplicateNumber && invalidDuplicateNumber) || duplicateTargetRejected
+  const editingChangedTitle = editingTitle && draftTitle !== detail.data?.title
   const cancelingTitle = useRef(false)
   const canWrite =
     repository.permissions.push &&
@@ -115,10 +131,16 @@ export function IssueDetail({
     canWrite,
   )
   const requestFailure = description.failure
-  const [dismissedRequestFailure, setDismissedRequestFailure] =
-    useState<typeof requestFailure>(null)
-  const visibleRequestFailure =
-    requestFailure !== dismissedRequestFailure ? requestFailure : null
+  const hasMappingError = write.error?.message === missingStatusLabelMessage
+  const sessionExpired = [
+    detail.error,
+    comments.error,
+    options.error,
+    write.error,
+    commentWrite.error,
+    commentChange.error,
+    description.draft?.error,
+  ].some((error) => hasIssueStatus(error, 401))
   useUnsavedChanges(
     description.dirty ||
       commentDraft.pending ||
@@ -127,33 +149,32 @@ export function IssueDetail({
   )
   const workspacePath = `/workspace/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}`
   useLayoutEffect(() => {
+    mounted.current = true
     window.scrollTo(0, 0)
+    return () => {
+      mounted.current = false
+    }
   }, [])
   useEffect(() => {
     if (
       !description.dirty &&
       !draftComment &&
       !editingComment &&
-      [
-        detail.error,
-        comments.error,
-        options.error,
-        write.error,
-        commentWrite.error,
-        commentChange.error,
-      ].some((error) => error instanceof IssueReadError && error.status === 401)
+      !editingChangedTitle &&
+      !duplicateNumber &&
+      !metadataDrafts.labels.size &&
+      !metadataDrafts.assignees.size &&
+      sessionExpired
     )
       onSessionExpired()
   }, [
-    detail.error,
-    comments.error,
-    options.error,
-    write.error,
-    commentWrite.error,
-    commentChange.error,
     draftComment,
     editingComment,
+    editingChangedTitle,
+    duplicateNumber,
+    metadataDrafts,
     description.dirty,
+    sessionExpired,
     onSessionExpired,
   ])
 
@@ -165,6 +186,10 @@ export function IssueDetail({
       if (metadataSubmitting.current) return
       if (
         event.target instanceof Node &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[data-notifications]')
+        ) &&
         !selectorRef.current?.contains(event.target)
       )
         setSelector(null)
@@ -283,8 +308,9 @@ export function IssueDetail({
     try {
       const saved = await write.submit({ title: draftTitle })
       if (saved) setEditingTitle(false)
-    } catch {
-      /* Keep the draft editable with retry and cancel actions. */
+    } catch (error) {
+      if (mounted.current && !hasIssueStatus(error, 401, 403))
+        notify.error('Could not save title', error)
     }
   }
 
@@ -297,13 +323,7 @@ export function IssueDetail({
       metadataSubmitting.current
     )
       return
-    if (
-      status === 'duplicate' &&
-      (!/^[1-9]\d*$/.test(duplicateNumber) ||
-        !Number.isSafeInteger(Number(duplicateNumber)) ||
-        Number(duplicateNumber) === number)
-    )
-      return
+    if (status === 'duplicate' && invalidDuplicateNumber) return
     try {
       const saved = await write.submit(
         status === 'duplicate'
@@ -314,8 +334,18 @@ export function IssueDetail({
         setTargetStatus('')
         setDuplicateNumber('')
       }
-    } catch {
-      /* Retain the accepted remote status and any duplicate target for correction. */
+    } catch (error) {
+      if (
+        mounted.current &&
+        !(
+          error instanceof IssueReadError &&
+          ([401, 403].includes(error.status) ||
+            error.message === missingStatusLabelMessage ||
+            (status === 'duplicate' &&
+              error.message === invalidDuplicateTargetMessage))
+        )
+      )
+        notify.error('Could not update status', error)
     }
   }
 
@@ -393,8 +423,14 @@ export function IssueDetail({
         [kind]: new Map<string, boolean>(),
       }))
       setSelector(null)
-    } catch {
-      /* Keep all intended selections; accepted items are excluded from the next confirmation. */
+    } catch (error) {
+      if (mounted.current && !hasIssueStatus(error, 401, 403))
+        notify.error(
+          kind === 'labels'
+            ? 'Could not update labels'
+            : 'Could not update assignees',
+          error,
+        )
     } finally {
       metadataSubmitting.current = false
       setSavingMetadata(false)
@@ -403,19 +439,22 @@ export function IssueDetail({
 
   /** Assign only the new label, leaving the other unsaved dropdown choices in place. */
   async function addCreatedLabel(label: RepositoryLabel) {
-    setLabelAssignmentError(null)
     setSearch(label.name)
     try {
       const accepted = await assignCreatedLabel.submit({
         label: label.name,
         remove: false,
       })
-      if (!accepted) setLabelAssignmentError({ name: label.name })
+      if (!mounted.current) return
+      if (accepted) notify.success('Label created and assigned')
+      else
+        notify.warning('Label created, but assignment could not be confirmed.')
     } catch (error) {
-      setLabelAssignmentError({
-        name: label.name,
-        reason: error instanceof IssueReadError ? error.message : undefined,
-      })
+      if (mounted.current)
+        notify.warning(
+          'Label created, but assignment could not be confirmed.',
+          error,
+        )
     }
   }
 
@@ -433,10 +472,12 @@ export function IssueDetail({
       return
     try {
       if (await commentWrite.submit(draftComment)) {
+        if (mounted.current) notify.success('Comment posted to GitHub.')
         await commentDraft.clear(commentDraft.value)
       }
-    } catch {
-      /* Keep the exact draft so the user can check GitHub before deciding to resubmit. */
+    } catch (error) {
+      if (mounted.current && !hasIssueStatus(error, 401))
+        notify.error('Could not post comment', error)
     }
   }
 
@@ -453,9 +494,13 @@ export function IssueDetail({
       return
     try {
       const result = await commentChange.submit(editingComment)
-      if (result) setEditingComment(null)
-    } catch {
-      /* Keep the exact local Markdown and baseline on conflicts or uncertain results. */
+      if (result) {
+        setEditingComment(null)
+        if (mounted.current) notify.success('Comment saved')
+      }
+    } catch (error) {
+      if (mounted.current && !hasIssueStatus(error, 401, 409))
+        notify.error('Could not save comment', error)
     }
   }
 
@@ -470,9 +515,11 @@ export function IssueDetail({
       if (result) {
         deleteCommentDialog.current?.close()
         setDeletingComment(null)
+        if (mounted.current) notify.success('Comment deleted')
       }
-    } catch {
-      /* The server verifies ambiguous deletions without automatically replaying DELETE. */
+    } catch (error) {
+      if (mounted.current && !hasIssueStatus(error, 401))
+        notify.error('Could not delete comment', error)
     }
   }
 
@@ -501,11 +548,14 @@ export function IssueDetail({
         </div>
       )}
       {detail.isError && !issue && (
-        <div role="alert" className="max-w-xl rounded-lg border bg-card p-6">
-          <h1 className="text-lg font-semibold">{t('Issue unavailable')}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t(detail.error.message)}
-          </p>
+        <FeedbackAlert
+          className="max-w-xl"
+          title={t('Issue unavailable')}
+          description={feedbackMessage(
+            detail.error,
+            'Issue content could not be loaded. Please retry shortly.',
+          )}
+        >
           {detail.error instanceof IssueReadError &&
             detail.error.retryAt > detail.errorUpdatedAt && (
               <p className="mt-2 text-xs text-muted-foreground">
@@ -516,13 +566,12 @@ export function IssueDetail({
             )}
           <Button
             variant="outline"
-            className="mt-4"
             disabled={detail.isFetching}
             onClick={() => void detail.refetch()}
           >
             {t(detail.isFetching ? 'Loading…' : 'Retry')}
           </Button>
-        </div>
+        </FeedbackAlert>
       )}
 
       {/* Main reading column and separate issue properties */}
@@ -553,6 +602,12 @@ export function IssueDetail({
             >
               <textarea
                 aria-label={t('Title')}
+                aria-invalid={editingTitle && !draftTitle.trim()}
+                aria-describedby={
+                  editingTitle && !draftTitle.trim()
+                    ? 'issue-title-error'
+                    : undefined
+                }
                 rows={1}
                 required
                 value={editingTitle ? draftTitle : issue.title}
@@ -636,31 +691,66 @@ export function IssueDetail({
                 </Button>
               </div>
             </form>
-
-            {/* Feedback is shared by title and status writes */}
-            {write.error && (
-              <p role="alert" className="mt-3 text-xs text-destructive">
-                <Trans
-                  i18nKey={write.error.message}
-                  components={{ settingsLink: <RepositorySettingsLink /> }}
-                />
+            {editingTitle && !draftTitle.trim() && (
+              <p
+                id="issue-title-error"
+                className="mt-2 text-xs text-destructive"
+              >
+                {t('Enter an issue title.')}
               </p>
             )}
-            {(savingMetadata || write.isPending || write.isSuccess) && (
+
+            {hasMappingError && write.error && (
+              <FeedbackAlert
+                className="mt-3"
+                title={t('Status mapping needs attention')}
+                description={
+                  <Trans
+                    i18nKey={write.error.message}
+                    components={{ settingsLink: <RepositorySettingsLink /> }}
+                  />
+                }
+              />
+            )}
+            {(savingMetadata || write.isPending) && (
               <p role="status" className="mt-3 text-xs text-muted-foreground">
-                {t(
-                  savingMetadata || write.isPending
-                    ? 'Saving…'
-                    : 'Saved to GitHub.',
-                )}
+                {t('Saving…')}
               </p>
+            )}
+            {sessionExpired && (
+              <FeedbackAlert
+                className="mt-3"
+                title={t('GitHub session expired')}
+                description={t(
+                  'Copy any unsaved edits before reconnecting to GitHub.',
+                )}
+              />
             )}
             {!canWrite && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                {t(
+              <FeedbackAlert
+                variant="warning"
+                className="mt-3"
+                title={t('Issue editing unavailable')}
+                description={t(
                   'Writing requires repository push access and App Issues write permission. Check access in GitHub.',
                 )}
-              </p>
+              />
+            )}
+            {detail.isError && !requestFailure && !sessionExpired && (
+              <FeedbackAlert
+                className="mt-3"
+                title={t('Could not refresh GitHub')}
+                description={feedbackMessage(detail.error)}
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={detail.isFetching}
+                  onClick={() => void detail.refetch()}
+                >
+                  {t('Retry')}
+                </Button>
+              </FeedbackAlert>
             )}
             <p role="status" className="mt-3 text-[11px] text-muted-foreground">
               {t(
@@ -701,25 +791,36 @@ export function IssueDetail({
                 )}
               </div>
 
-              {/* Saved is shown only after a confirmed explicit write or matching provider read. */}
-              {description.draft === null && description.status === 'Saved' && (
-                <p role="status" className="mb-3 text-xs text-muted-foreground">
-                  {t('Saved')}
-                </p>
+              {requestFailure && (
+                <FeedbackAlert
+                  className="mb-3"
+                  title={t('Could not refresh GitHub')}
+                  description={t(
+                    'Editing was canceled, but the latest GitHub description could not be loaded. The last loaded version is shown. Retry to refresh it.',
+                  )}
+                >
+                  {requestFailure.retryAt > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('Retry after {{date}}', {
+                        date: date(
+                          new Date(requestFailure.retryAt).toISOString(),
+                        ),
+                      })}
+                    </p>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={description.canceling}
+                    onClick={() => void description.refreshRemote()}
+                  >
+                    {t('Retry')}
+                  </Button>
+                </FeedbackAlert>
               )}
 
               {description.draft !== null ? (
                 <div className="space-y-3">
-                  {description.status && (
-                    <p
-                      role="status"
-                      aria-live="polite"
-                      className={`text-xs ${description.dirty ? 'text-amber-300' : 'text-muted-foreground'}`}
-                    >
-                      {t(description.status)}
-                    </p>
-                  )}
-
                   {/* The existing editor keeps both representations local until Save. */}
                   <MarkdownEditor
                     value={description.draft.localDraft}
@@ -734,28 +835,35 @@ export function IssueDetail({
                   />
 
                   {/* Failure and conversion warnings retain an editable, copyable local source. */}
-                  {((description.draft.error && !requestFailure) ||
-                    !description.draft.safe) && (
-                    <div
-                      role="alert"
-                      className="space-y-3 rounded-md border p-3 text-xs"
-                    >
-                      {description.draft.error && (
-                        <p>{t(description.draft.error)}</p>
+                  {(description.draft.error || !description.draft.safe) && (
+                    <FeedbackAlert
+                      variant="warning"
+                      title={t(
+                        !description.draft.safe
+                          ? 'Unsafe Conversion'
+                          : description.draft.latestRemote !== null ||
+                              hasIssueStatus(description.draft.error, 409)
+                            ? 'Conflict'
+                            : 'Unsaved changes',
                       )}
-                      <p>
-                        {t(
-                          'Local changes are not saved to GitHub. Your complete Markdown draft is retained below.',
-                        )}
-                      </p>
+                      description={
+                        description.draft.latestRemote !== null
+                          ? t(
+                              'The remote description changed. Save is blocked to protect both versions.',
+                            )
+                          : !hasIssueStatus(description.draft.error, 401)
+                            ? feedbackMessage(description.draft.error)
+                            : undefined
+                      }
+                    >
                       {!description.draft.safe && (
-                        <p>
+                        <p className="text-xs">
                           {t(
                             'Unsafe conversion blocked Save. Edit the preserved Markdown source before saving.',
                           )}
                         </p>
                       )}
-                      <details>
+                      <details className="text-xs">
                         <summary className="cursor-pointer">
                           {t('Local Markdown (select to copy)')}
                         </summary>
@@ -767,30 +875,21 @@ export function IssueDetail({
                           className="mt-2 w-full rounded border bg-background p-2 font-mono"
                         />
                       </details>
-                    </div>
-                  )}
-
-                  {/* Conflicts retain both versions; overwrite requires an explicit confirmation. */}
-                  {description.draft.latestRemote !== null && (
-                    <div className="space-y-3 rounded-md border p-3 text-xs">
-                      <p>
-                        {t(
-                          'The remote description changed. Save is blocked to protect both versions.',
-                        )}
-                      </p>
-                      <details>
-                        <summary className="cursor-pointer">
-                          {t('Latest remote Markdown')}
-                        </summary>
-                        <textarea
-                          readOnly
-                          aria-label={t('Latest remote Markdown')}
-                          rows={8}
-                          value={description.draft.latestRemote}
-                          className="mt-2 w-full rounded border bg-background p-2 font-mono"
-                        />
-                      </details>
-                    </div>
+                      {description.draft.latestRemote !== null && (
+                        <details className="text-xs">
+                          <summary className="cursor-pointer">
+                            {t('Latest remote Markdown')}
+                          </summary>
+                          <textarea
+                            readOnly
+                            aria-label={t('Latest remote Markdown')}
+                            rows={8}
+                            value={description.draft.latestRemote}
+                            className="mt-2 w-full rounded border bg-background p-2 font-mono"
+                          />
+                        </details>
+                      )}
+                    </FeedbackAlert>
                   )}
 
                   {/* Save writes explicitly; Cancel confirms dirty drafts in a modal. */}
@@ -823,11 +922,7 @@ export function IssueDetail({
                       }
                       onClick={() => void description.save()}
                     >
-                      {t(
-                        description.draft.saving && !description.canceling
-                          ? 'Saving…'
-                          : 'Save',
-                      )}
+                      {t(description.draft.saving ? 'Saving…' : 'Save')}
                     </Button>
 
                     {description.draft.latestRemote !== null && (
@@ -966,9 +1061,11 @@ export function IssueDetail({
                     </p>
                   )}
                   {commentDraft.error && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {t(commentDraft.error)}
-                    </p>
+                    <FeedbackAlert
+                      variant="warning"
+                      title={t('Local draft needs attention')}
+                      description={t(commentDraft.error)}
+                    />
                   )}
 
                   {/* Submission uses the same Markdown from either tab */}
@@ -1021,16 +1118,6 @@ export function IssueDetail({
                       {t('Load comments before submitting.')}
                     </p>
                   )}
-                  {commentWrite.error && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {t(commentWrite.error.message)}
-                    </p>
-                  )}
-                  {commentWrite.isSuccess && (
-                    <p role="status" className="text-xs text-muted-foreground">
-                      {t('Comment posted to GitHub.')}
-                    </p>
-                  )}
                 </form>
               )}
 
@@ -1044,12 +1131,12 @@ export function IssueDetail({
                   {t('Checking latest comments… Cached comments may be shown.')}
                 </p>
               )}
-              {comments.isError && (
-                <div
-                  role="alert"
-                  className="mt-5 rounded-lg border p-4 text-sm"
+              {comments.isError && !hasIssueStatus(comments.error, 401) && (
+                <FeedbackAlert
+                  title={t('Comments could not be loaded')}
+                  className="mt-5"
+                  description={feedbackMessage(comments.error)}
                 >
-                  <p>{t(comments.error.message)}</p>
                   <p className="mt-2 text-xs text-muted-foreground">
                     {t(
                       'Comments could not be fully loaded. Previously loaded comments may be outdated.',
@@ -1077,7 +1164,7 @@ export function IssueDetail({
                   >
                     {t('Retry comments')}
                   </Button>
-                </div>
+                </FeedbackAlert>
               )}
               {comments.isSuccess && activity.length === 0 && (
                 <p className="mt-6 text-sm text-muted-foreground">
@@ -1272,16 +1359,20 @@ export function IssueDetail({
                           </Button>
                         </div>
                         {!editingComment.safe && (
-                          <p role="alert" className="text-xs text-destructive">
-                            {t(
+                          <FeedbackAlert
+                            variant="warning"
+                            title={t('Unsafe Conversion')}
+                            description={t(
                               'Unsafe conversion blocked Save. Edit the preserved Markdown source before saving.',
                             )}
-                          </p>
+                          />
                         )}
-                        {commentChange.error && (
-                          <p role="alert" className="text-xs text-destructive">
-                            {t(commentChange.error.message)}
-                          </p>
+                        {hasIssueStatus(commentChange.error, 409) && (
+                          <FeedbackAlert
+                            variant="warning"
+                            title={t('Conflict')}
+                            description={feedbackMessage(commentChange.error)}
+                          />
                         )}
                       </form>
                     ) : comment.body?.trim() ? (
@@ -1425,6 +1516,12 @@ export function IssueDetail({
                           required
                           inputMode="numeric"
                           pattern="[1-9][0-9]*"
+                          aria-invalid={!!duplicateError}
+                          aria-describedby={
+                            duplicateError
+                              ? 'duplicate-target-error'
+                              : undefined
+                          }
                           value={duplicateNumber}
                           disabled={write.isPending}
                           onChange={(event) =>
@@ -1433,6 +1530,14 @@ export function IssueDetail({
                           className="mt-2 w-full rounded-md border bg-background px-2 py-2"
                         />
                       </label>
+                      {duplicateError && (
+                        <p
+                          id="duplicate-target-error"
+                          className="text-destructive"
+                        >
+                          {t(invalidDuplicateTargetMessage)}
+                        </p>
+                      )}
                       <div className="flex gap-2">
                         <Button
                           type="submit"
@@ -1441,9 +1546,7 @@ export function IssueDetail({
                             write.isPending ||
                             editingTitle ||
                             detail.isFetching ||
-                            !/^[1-9]\d*$/.test(duplicateNumber) ||
-                            !Number.isSafeInteger(Number(duplicateNumber)) ||
-                            Number(duplicateNumber) === number
+                            invalidDuplicateNumber
                           }
                         >
                           {t(write.isPending ? 'Saving…' : 'Save')}
@@ -1622,22 +1725,23 @@ export function IssueDetail({
                             ×
                           </button>
                         </div>
-                        {options.error && (
-                          <div
-                            role="alert"
-                            className="space-y-2 py-2 text-destructive"
-                          >
-                            <p>{t(options.error.message)}</p>
-                            <Button
-                              variant="outline"
-                              className="h-7 text-xs"
-                              disabled={options.isFetching}
-                              onClick={() => void options.refetch()}
+                        {options.error &&
+                          !hasIssueStatus(options.error, 401) && (
+                            <FeedbackAlert
+                              title={t('Could not load issue options')}
+                              className="my-2"
+                              description={feedbackMessage(options.error)}
                             >
-                              {t('Retry')}
-                            </Button>
-                          </div>
-                        )}
+                              <Button
+                                variant="outline"
+                                className="h-7 text-xs"
+                                disabled={options.isFetching}
+                                onClick={() => void options.refetch()}
+                              >
+                                {t('Retry')}
+                              </Button>
+                            </FeedbackAlert>
+                          )}
                         <div className="max-h-56 overflow-y-auto">
                           {kind === 'labels'
                             ? matchingLabels?.map((label) => (
@@ -1807,17 +1911,6 @@ export function IssueDetail({
                             {t(savingMetadata ? 'Saving…' : 'Save')}
                           </Button>
                         </div>
-                        {write.error && (
-                          <p role="alert" className="mt-2 text-destructive">
-                            <Trans
-                              i18nKey={write.error.message}
-                              components={{
-                                settingsLink: <RepositorySettingsLink />,
-                              }}
-                            />
-                          </p>
-                        )}
-
                         {/* Cover the entire card during saving while retaining its opaque background */}
                         {savingMetadata && (
                           <div
@@ -1845,35 +1938,6 @@ export function IssueDetail({
                         }}
                       />
                     )}
-                    {kind === 'labels' &&
-                      labelAssignmentError &&
-                      !mapped?.labels.some(
-                        (label) =>
-                          label.name.toLowerCase() ===
-                          labelAssignmentError.name.toLowerCase(),
-                      ) && (
-                        <div
-                          role="alert"
-                          className="mt-2 space-y-1 text-xs text-destructive"
-                        >
-                          <p>
-                            {t(
-                              'Label "{{name}}" was created, but could not be added to this issue.',
-                              { name: labelAssignmentError.name },
-                            )}
-                          </p>
-                          {labelAssignmentError.reason && (
-                            <p>
-                              <Trans
-                                i18nKey={labelAssignmentError.reason}
-                                components={{
-                                  settingsLink: <RepositorySettingsLink />,
-                                }}
-                              />
-                            </p>
-                          )}
-                        </div>
-                      )}
                   </dd>
                 </div>
               ))}
@@ -1973,12 +2037,6 @@ export function IssueDetail({
             'Permanently delete this comment from GitHub? This cannot be undone.',
           )}
         </p>
-        {commentChange.error && deletingComment !== null && (
-          <p role="alert" className="mt-3 text-xs text-destructive">
-            {t(commentChange.error.message)}
-          </p>
-        )}
-
         {/* Pending prevents duplicate confirmation; failures retain both the comment and dialog. */}
         <div className="mt-5 flex justify-end gap-2">
           {commentChange.error && (
@@ -2015,79 +2073,6 @@ export function IssueDetail({
           </Button>
         </div>
       </dialog>
-
-      {/* Dismissible connection errors leave editing, Cancel and navigation available. */}
-      {visibleRequestFailure && (
-        <div
-          role="alert"
-          aria-labelledby="request-recovery-title"
-          aria-describedby="request-recovery-message"
-          className="fixed top-4 right-4 z-50 w-[calc(100%_-_2rem)] max-w-sm rounded-lg border border-destructive/40 bg-card p-4 text-card-foreground shadow-xl"
-        >
-          <button
-            type="button"
-            aria-label={t('Dismiss notification')}
-            onClick={() => setDismissedRequestFailure(visibleRequestFailure)}
-            className="absolute top-3 right-3 rounded p-1 text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="m6 6 12 12M6 18 18 6" />
-            </svg>
-          </button>
-
-          {/* Explain the outcome without claiming an uncertain write failed or succeeded. */}
-          <h2
-            id="request-recovery-title"
-            className="pr-7 text-sm font-semibold text-destructive"
-          >
-            {t(
-              visibleRequestFailure.operation === 'cancel'
-                ? 'Could not refresh GitHub'
-                : 'Save could not be confirmed',
-            )}
-          </h2>
-          <p
-            id="request-recovery-message"
-            className="mt-2 text-sm leading-5 text-muted-foreground"
-          >
-            {t(
-              visibleRequestFailure.operation === 'cancel'
-                ? 'Editing was canceled, but the latest GitHub description could not be loaded. The last loaded version is shown. Retry to refresh it.'
-                : 'We could not confirm the save. Your draft is retained on this page. Check your connection and retry; GitHub will be checked before saving again.',
-            )}
-          </p>
-          {visibleRequestFailure.retryAt > 0 && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {t('Retry after {{date}}', {
-                date: date(
-                  new Date(visibleRequestFailure.retryAt).toISOString(),
-                ),
-              })}
-            </p>
-          )}
-
-          {/* Retry repeats the failed operation without taking focus or blocking the page. */}
-          <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              className="h-8 text-xs"
-              disabled={
-                (description.draft?.saving ?? false) || description.canceling
-              }
-              onClick={() => void description.retry()}
-            >
-              {t('Retry')}
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

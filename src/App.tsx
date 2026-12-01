@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { LanguageSelect } from '@/components/language-select'
+import { notificationManager, notify } from '@/lib/notify'
 
 const WorkspaceSelector = lazy(() =>
   import('@/components/workspace-selector').then((module) => ({
@@ -146,6 +148,7 @@ export default function App() {
   /** Clear private cached issues and return to login when a protected read rejects the session. */
   const handleSessionExpired = useCallback(() => {
     queryClient.clear()
+    notificationManager.close()
     setUser(null)
     setError(
       'Your GitHub session expired or was revoked. Connect GitHub again to continue.',
@@ -166,9 +169,12 @@ export default function App() {
       const response = await fetch('/api/auth/logout', { method: 'POST' })
       if (!response.ok) throw new Error('Logout failed')
       queryClient.clear()
+      notificationManager.close()
       setUser(null)
     } catch {
-      setError(
+      notify.error(
+        'Logout failed',
+        undefined,
         'Unable to log out. Your session may still be active; please try again.',
       )
     } finally {
@@ -185,7 +191,7 @@ export default function App() {
         {/* Session resolution precedes both login and repository content */}
         <div
           className="max-w-sm text-center"
-          role={loading ? 'status' : 'alert'}
+          role={loading ? 'status' : undefined}
         >
           <h1 className="text-[28px] font-semibold tracking-[-0.06em]">
             Issuel
@@ -204,16 +210,14 @@ export default function App() {
               )}
             </>
           ) : (
-            <>
-              <p className="mt-4 text-sm font-medium">
-                {t('Unable to open Issuel')}
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t(error ?? 'Your session could not be checked. Please retry.')}
-              </p>
-
-              {/* Recovery remains explicit when session checks cannot complete. */}
-              <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <FeedbackAlert
+              className="mt-4 text-left"
+              title={t('Unable to open Issuel')}
+              description={t(
+                error ?? 'Your session could not be checked. Please retry.',
+              )}
+            >
+              <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   onClick={() => window.location.reload()}
@@ -226,7 +230,7 @@ export default function App() {
                   </Button>
                 </form>
               </div>
-            </>
+            </FeedbackAlert>
           )}
         </div>
       </main>
@@ -292,9 +296,12 @@ export default function App() {
             </DropdownMenu.Root>
           </div>
           {error && (
-            <p role="alert" className="w-full text-sm text-destructive">
-              {t(error)}
-            </p>
+            <FeedbackAlert
+              className="w-full"
+              variant="warning"
+              title={t('GitHub authorization incomplete')}
+              description={t(error)}
+            />
           )}
         </header>
 
@@ -386,9 +393,11 @@ export default function App() {
 
           {/* Authentication errors */}
           {error && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {t(error)}
-            </p>
+            <FeedbackAlert
+              className="mt-3"
+              title={t('GitHub connection needs attention')}
+              description={t(error)}
+            />
           )}
 
           {/* Authentication actions */}

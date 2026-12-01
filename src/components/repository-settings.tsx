@@ -6,10 +6,12 @@ import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { Button } from '@/components/ui/button'
+import { FeedbackAlert } from '@/components/ui/feedback-alert'
+import { feedbackMessage, notify } from '@/lib/notify'
 import { useRepositoryConfig } from '@/lib/use-repository-config'
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes'
 import { requestIssueRead } from '@/lib/use-issue-detail'
-import { IssueReadError } from '@/lib/issues'
+import { hasIssueStatus, IssueReadError } from '@/lib/issues'
 import {
   defaultStatusMapping,
   getStatuses,
@@ -158,6 +160,8 @@ export function RepositorySettings({
     ? []
     : [...missingDefaultLabels, ...(usage.isError ? [] : (usage.data ?? []))]
   const pending = config.save.isPending || config.isFetching
+  const saveError = config.save.error
+  const persistentSaveError = hasIssueStatus(saveError, 401, 403, 409, 422)
   const canSave =
     canWrite &&
     !pending &&
@@ -202,9 +206,10 @@ export function RepositorySettings({
         ...(draft ?? { mapping }),
       })
       setDraft(null)
-      setNotice('Status mapping saved to GitHub.')
-    } catch {
-      /* The mutation retains sanitized feedback and the unsaved draft. */
+      if (dialog?.isConnected) notify.success('Settings saved')
+    } catch (error) {
+      if (dialog?.isConnected && !hasIssueStatus(error, 401, 403, 409, 422))
+        notify.error('Could not save settings', error)
     } finally {
       busy.current = false
     }
@@ -225,11 +230,11 @@ export function RepositorySettings({
           : null,
       )
       config.save.reset()
-      setNotice(
-        dirty
-          ? 'Remote config reloaded. Review your draft before saving; Cancel restores the remote mapping.'
-          : 'Remote config reloaded.',
-      )
+      if (dirty)
+        setNotice(
+          'Remote config reloaded. Review your draft before saving; Cancel restores the remote mapping.',
+        )
+      else if (dialog?.isConnected) notify.info('Remote config reloaded.')
     } catch {
       /* Query errors remain visible; the draft is retained. */
     } finally {
@@ -493,9 +498,10 @@ export function RepositorySettings({
             )}
             {labels.isPending && <p role="status">{t('Loading…')}</p>}
             {labels.error && (
-              <p role="alert" className="text-destructive">
-                {t(labels.error.message)}
-              </p>
+              <FeedbackAlert
+                title={t('Could not load repository labels')}
+                description={feedbackMessage(labels.error)}
+              />
             )}
             {unusedLabels.length > 0 && (
               <div role="status" className="space-y-1 text-amber-400">
@@ -518,24 +524,34 @@ export function RepositorySettings({
               </p>
             )}
             {errors.length > 0 && (
-              <ul role="alert" className="text-destructive">
-                {errors.map((error, index) => (
-                  <li key={index}>
-                    {error.startsWith('Mapped label does not exist: ')
-                      ? t('Mapped label does not exist: {{label}}', {
-                          label: error.slice(
-                            'Mapped label does not exist: '.length,
-                          ),
-                        })
-                      : t(error)}
-                  </li>
-                ))}
-              </ul>
+              <FeedbackAlert title={t('Status mapping needs attention')}>
+                <ul className="list-disc space-y-1 ps-4 text-xs">
+                  {errors.map((error, index) => (
+                    <li key={index}>
+                      {error.startsWith('Mapped label does not exist: ')
+                        ? t('Mapped label does not exist: {{label}}', {
+                            label: error.slice(
+                              'Mapped label does not exist: '.length,
+                            ),
+                          })
+                        : t(error)}
+                    </li>
+                  ))}
+                </ul>
+              </FeedbackAlert>
             )}
-            {config.save.error && (
-              <p role="alert" className="text-destructive">
-                {t(config.save.error.message)}
-              </p>
+            {saveError && (
+              <FeedbackAlert
+                variant="warning"
+                title={t(
+                  persistentSaveError
+                    ? 'Could not save settings'
+                    : 'Remote config needs to be reloaded',
+                )}
+                description={
+                  persistentSaveError ? feedbackMessage(saveError) : undefined
+                }
+              />
             )}
             {notice && <p role="status">{t(notice)}</p>}
             {!canWrite && (
