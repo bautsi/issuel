@@ -198,6 +198,34 @@ line is a summary, with the actual errors shown above it.
 
 The API writes structured request logs to stdout. `X-Request-ID` correlates API and GitHub requests. Logs omit credentials, cookies and request/response bodies.
 
+### UI registries and Codex
+
+Issuel uses shadcn/ui for core primitives. The `@reui` registry serves the Radix Vega variant for advanced components alongside the project's `new-york` shadcn style. Review the [UI component selection policy](AGENTS.md#ui-component-selection-policy) before adding an item.
+
+To enable [shadcn MCP](https://ui.shadcn.com/docs/mcp), merge this table into `.codex/config.toml` in the trusted Issuel project:
+
+```toml
+[mcp_servers.shadcn]
+command = "npx"
+args = ["--no", "shadcn@latest", "mcp"]
+```
+
+On first use, run `npm exec -- shadcn@latest --version` and approve the CLI cache download if prompted. The MCP startup uses `--no` to decline automatic installs. Restart Codex from the project root and verify `shadcn` in `/mcp`. The server reads `components.json` for registry discovery. Catalog search requires a compatible registry index.
+
+Inspect a free [ReUI example](https://reui.io/components/alert/c-alert-1) and preview its dependencies and file changes before installing:
+
+```sh
+pnpm dlx shadcn@latest view @reui/c-alert-1
+pnpm dlx shadcn@latest add @reui/c-alert-1 --dry-run
+```
+
+For ReUI-specific catalog search or component APIs, optionally add the following table to the same Codex config and run `codex mcp login reui` to approve the free account connection in your browser. See the [ReUI Codex guide](https://reui.io/docs/codex).
+
+```toml
+[mcp_servers.reui]
+url = "https://mcp.reui.io"
+```
+
 ## Production
 
 ```sh

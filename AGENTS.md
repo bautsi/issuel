@@ -1,0 +1,13 @@
+# Issuel
+
+## UI Component Selection Policy
+
+When implementing or modifying UI:
+
+1. Reuse existing project components first. Adapt an existing component before building an equivalent from scratch.
+2. Prefer shadcn/ui for standard primitives and ReUI for advanced application components. Consider Kibo UI or Dice UI only when those sources and existing components do not meet the requirements.
+3. Use configured MCP servers and official component documentation when available. Review registry items, dependencies, target paths, and proposed changes before installing. Preview changes with the shadcn CLI's `--dry-run` option where available.
+4. Review the impact before overwriting a customized component. Preserve existing theme tokens, accessibility, styling conventions, and the primitives used by the code you are changing.
+5. Verify that each item and its dependencies allow redistribution with Issuel's open-source distribution. Retain required copyright and license notices. Obtain explicit user approval before introducing paid or proprietary components.
+6. Add only the components and dependencies needed for the current task. Follow KISS and YAGNI: implement a simple component locally when that is simpler than adding a dependency.
+7. Keep unrelated UI migrations and redesigns out of scope.
