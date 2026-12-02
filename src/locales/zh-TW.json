@@ -422,5 +422,11 @@
   "Repositories unavailable": "無法載入儲存庫清單",
   "Repository unavailable": "無法存取儲存庫",
   "Closed issues could not be loaded": "無法載入已關閉的 Issue",
-  "Could not load search labels": "無法載入搜尋標籤"
+  "Could not load search labels": "無法載入搜尋標籤",
+  "Something went wrong": "發生錯誤",
+  "An unexpected error occurred while displaying this page.": "顯示此頁面時發生非預期的錯誤。",
+  "Unsaved changes kept only on this page may have been lost. Drafts already stored in this browser can be reopened.": "只保留在此頁面的未儲存變更可能已遺失。已儲存在此瀏覽器的草稿可以重新開啟。",
+  "The editor could not be displayed.": "無法顯示編輯器。",
+  "Trying again reopens the last Markdown received by the form.": "重試會重新載入表單最後收到的 Markdown 內容。",
+  "Reload page": "重新載入頁面"
 }

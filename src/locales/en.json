@@ -422,5 +422,11 @@
   "Repositories unavailable": "Repositories unavailable",
   "Repository unavailable": "Repository unavailable",
   "Closed issues could not be loaded": "Closed issues could not be loaded",
-  "Could not load search labels": "Could not load search labels"
+  "Could not load search labels": "Could not load search labels",
+  "Something went wrong": "Something went wrong",
+  "An unexpected error occurred while displaying this page.": "An unexpected error occurred while displaying this page.",
+  "Unsaved changes kept only on this page may have been lost. Drafts already stored in this browser can be reopened.": "Unsaved changes kept only on this page may have been lost. Drafts already stored in this browser can be reopened.",
+  "The editor could not be displayed.": "The editor could not be displayed.",
+  "Trying again reopens the last Markdown received by the form.": "Trying again reopens the last Markdown received by the form.",
+  "Reload page": "Reload page"
 }

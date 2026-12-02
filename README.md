@@ -226,6 +226,13 @@ For ReUI-specific catalog search or component APIs, optionally add the following
 url = "https://mcp.reui.io"
 ```
 
+### Render error recovery acceptance (ISL-18)
+
+1. In development, trigger a temporary render error in the app shell, workspace content and Markdown editor. Check that each shows a recovery alert and that a workspace error leaves the header and repository navigation usable.
+2. Keep the error active through one **Try again** attempt, then remove the cause and retry. Check that recovery requires a click, and that navigating to another issue, list or repository clears the previous workspace error.
+3. Crash an editor after editing Markdown, then retry and check that the form's Markdown is retained. Crash the workspace and confirm that it warns about unsaved page state and that stored new-issue and new-comment drafts reopen.
+4. Simulate an API error and check the usual inline feedback or notification. Inspect the render error logs for raw error details, and remove all fault injection before building.
+
 ## Production
 
 ```sh

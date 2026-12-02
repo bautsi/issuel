@@ -20,6 +20,7 @@ import { Markdown } from '@tiptap/markdown'
 import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { ListItem, TaskItem, TaskList } from '@tiptap/extension-list'
+import { RenderErrorBoundary } from '@/components/render-error-boundary'
 import {
   Select,
   SelectContent,
@@ -49,8 +50,17 @@ type Props = {
   githubUrl?: string
 }
 
+/** Retrying the editor leaves the owning form and its controlled Markdown mounted. */
+export function MarkdownEditor(props: Props) {
+  return (
+    <RenderErrorBoundary scope="editor">
+      <MarkdownEditorContent {...props} />
+    </RenderErrorBoundary>
+  )
+}
+
 /** Preserve exact controlled source and report rejected rich edits so unsafe output cannot be saved. */
-export function MarkdownEditor({
+function MarkdownEditorContent({
   value,
   onChange,
   onSafetyChange,
