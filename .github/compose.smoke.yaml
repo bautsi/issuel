@@ -1,0 +1,3 @@
+services:
+  issuel:
+    image: ${SMOKE_IMAGE:?SMOKE_IMAGE is required}

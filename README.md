@@ -53,7 +53,7 @@ Config queries are isolated by GitHub user and repository. Saving updates that r
 ### Requirements
 
 - Node.js 24 or newer
-- pnpm 12.11.2, as declared in `package.json`
+- The pnpm version declared in `package.json`
 - A GitHub App installed on the repositories you want to access
 
 Run commands from the project root.
