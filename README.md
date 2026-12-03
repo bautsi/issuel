@@ -247,7 +247,23 @@ A single Node.js process serves the API and built SPA on port 3000, or the confi
 - This deployment uses local SQLite and does not provide multi-host shared sessions.
 - Redact cookies, authorization headers and OAuth callback query strings in reverse-proxy and monitoring logs.
 
-`GET /api/health` returns `{"status":"ok"}` without checking GitHub or authentication readiness. Missing or invalid production authentication settings leave the SPA and health endpoint available but return `503 auth_not_configured` for protected functionality.
+With `NODE_ENV=production`, the server validates authentication settings and opens the SQLite database before listening. `GET /api/health` returns `{"status":"ok"}` without calling GitHub.
+
+### Docker Compose
+
+Supply the four required variables in [Configuration](#configuration) through the shell or a private runtime env file. `GITHUB_APP_SLUG` is optional. For a runtime file named `issuel-runtime.env`, run:
+
+```sh
+docker compose --env-file ./issuel-runtime.env config --quiet
+docker compose --env-file ./issuel-runtime.env up -d --build --wait
+docker compose --env-file ./issuel-runtime.env ps
+```
+
+Compose publishes port `3000` by default. Set `PORT` in the same shell or runtime file to change both the host and container port. The image uses `/api/health` on that port for its health check. You can check it locally over HTTP and refresh a nested workspace route to confirm the SPA loads. For GitHub sign-in, serve the public origin over HTTPS, for example through an existing TLS ingress. Register that origin plus `/api/auth/callback` in both the GitHub App and `GITHUB_OAUTH_CALLBACK_URL`. Production uses secure cookies.
+
+The `issuel-data` named volume mounts `/app/data`. The non-root `node` user writes `auth.sqlite` and its WAL files there. Keep the same Compose project, volume and `SESSION_ENCRYPTION_KEY` across restarts, container replacements and image rebuilds. `docker compose down -v` removes the volume and its sessions.
+
+To verify persistence in isolation, use `-p issuel-smoke` and an unused `PORT` at startup. Sign in once over the configured HTTPS origin. Restart with `docker compose restart issuel`, recreate with `docker compose up -d --force-recreate --wait`, then rebuild with `docker compose build --no-cache issuel` and recreate again. Use the same `-p` and `--env-file` options on each command. After each step, reload the workspace and confirm the same browser session still works.
 
 ## Troubleshooting
 

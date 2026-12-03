@@ -22,7 +22,8 @@ app.get('*', async (c, next) => {
 })
 
 const port = Number(process.env.PORT ?? 3000)
-const server = serve({ fetch: app.fetch, port }, (info) => {
+const hostname = process.env.NODE_ENV === 'production' ? '0.0.0.0' : undefined
+const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`Issuel server listening on http://localhost:${info.port}`)
 })
 

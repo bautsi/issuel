@@ -291,11 +291,13 @@ async function githubUser(accessToken: string) {
 /** Protect scoped search, sorted issue reads and writes with shared session and origin checks. */
 export function createAuth() {
   const app = new Hono()
+  const production = process.env.NODE_ENV === 'production'
   let config: Config | null = null
   try {
     config = readConfig()
-  } catch {
-    // Production health and SPA remain available; auth endpoints return a sanitized 503.
+  } catch (error) {
+    if (production) throw error
+    // Direct development starts can still serve the SPA with auth unavailable.
   }
   let database: DatabaseSync | undefined
   const repositoryAccess = new Map<
@@ -343,7 +345,7 @@ export function createAuth() {
     }
   }
 
-  /** Open the auth database lazily; initialization failures stay inside sanitized handlers. */
+  /** Open the auth database and ensure its schema exists. */
   function db() {
     if (database) return database
     if (!config) throw new AuthError('auth_not_configured')
@@ -380,6 +382,8 @@ export function createAuth() {
       throw error
     }
   }
+
+  if (production) db()
 
   const sessionCookie = config?.secure
     ? '__Host-issuel_session'
