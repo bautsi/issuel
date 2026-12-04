@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import console from 'node:console'
+import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 
 const origin = `http://127.0.0.1:${process.env.PORT ?? 3000}`
@@ -34,6 +35,24 @@ const asset = await request(
   '*/*',
 )
 assert.ok((await asset.arrayBuffer()).byteLength > 0, 'Empty JavaScript asset')
+
+for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+  const response = await request(
+    `/${file}`,
+    200,
+    /^(text|application)\//i,
+    '*/*',
+  )
+  assert.equal(await response.text(), await readFile(file, 'utf8'))
+}
+
+const dependencyLicenses = await request(
+  '/THIRD_PARTY_DEPENDENCY_LICENSES.md',
+  200,
+  /^(text|application)\//i,
+  '*/*',
+)
+assert.match(await dependencyLicenses.text(), /^## lucide-react - /m)
 
 const nested = await request(
   '/workspace/ci/smoke/issue/1',

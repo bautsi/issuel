@@ -17,7 +17,7 @@ ENV NODE_ENV=production \
     PORT=3000 \
     SQLITE_DATABASE_PATH=/app/data/auth.sqlite
 
-COPY package.json ./
+COPY package.json LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 RUN install -d -m 0700 -o node -g node /app/data

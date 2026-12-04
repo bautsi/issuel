@@ -68,16 +68,12 @@ Use a disposable GitHub repository and an App installation limited to the reposi
 
 ## Open-source licensing
 
-The repository has no project LICENSE. MIT is a straightforward choice for a permissive client. Apache-2.0 is also compatible with the reviewed direct dependency license families and provides an explicit patent grant and termination provision, with additional redistribution and notice conditions. Choose the project license and identify its copyright holder before calling the repository open source. Third-party terms apply independently. [MIT](https://choosealicense.com/licenses/mit/) · [Apache-2.0](https://choosealicense.com/licenses/apache-2.0/)
-
-| Area                 | Evidence                                                                                                                                                                                                                                                                                                          | Release action                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm and Tiptap       | Direct installed packages declare MIT, Apache-2.0 or ISC. All installed `@tiptap/*` packages declared MIT. No paid Tiptap extension is listed. A read-only Vite bundle inspection also identified BSD-3-Clause and 0BSD transitive code.                                                                          | Collect notices from actual distributed versions, including browser bundles, and ship the required texts. Retain any upstream NOTICE and secondary licenses. Check missing package license files against upstream, including `react-remove-scroll-bar`.                                                                                                                                                               |
-| Icons and style      | `lucide-react` includes ISC and a separate MIT notice for Feather-derived icons. Ark UI, Base UI and Radix packages declare MIT. The theme uses system font fallbacks and includes no distributed font files.                                                                                                     | Keep Lucide's full package license, including the Feather portion, with the distributed assets.                                                                                                                                                                                                                                                                                                                       |
-| Copied UI primitives | The repository uses adapted shadcn/ui primitives. The local Select identifies its shadcn basis. The ReUI registry commit added configuration and documentation without adding components. The customized Button, ColorPicker and Spinner already existed. Registry configuration alone cannot prove their origin. | Retain the [shadcn/ui notice](../THIRD_PARTY_NOTICES.md). Confirm and record the exact upstream registry item and its terms for the earlier custom primitives before public distribution, or replace any item whose redistribution terms cannot be established. If derived from ReUI's free MIT code, retain the applicable Keenthemes notice.                                                                        |
-| Runtime image        | `Dockerfile` uses the Node 24 Debian Bookworm slim image and copies production npm modules and generated web assets. Bundled web output carries little license text, and the `Dockerfile` has no notice packaging step for browser or copied component code. Node and Debian have their own component terms.      | Include and verify the complete applicable notices in the downloadable image and browser distribution, alongside source-level notices. Review Node and Debian redistribution conditions for the exact base image used, including any corresponding-source obligations, and keep existing OS notices. [Official Node image](https://hub.docker.com/_/node) · [Official Debian image](https://hub.docker.com/_/debian). |
-
-This review uses repository sources, installed package metadata, selected upstream terms and a local build. Resolve the listed distribution items before publication. [shadcn/ui license](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md) · [ReUI license](https://github.com/keenthemes/reui/blob/main/LICENSE.md) · [Tiptap license](https://github.com/ueberdosis/tiptap/blob/main/LICENSE.md) · [Lucide license](https://lucide.dev/license)
+- [x] Add the [MIT License](../LICENSE) with copyright 2026 Bautsi. Set `license: MIT` in `package.json` and keep `private: true`.
+- [x] Review the production npm tree and the emitted JavaScript. Document the 189 bundled packages' license families, Lucide and Feather notices, Tiptap and ProseMirror, stylesheet inputs and generated runtime helpers in [Third-party notices](../THIRD_PARTY_NOTICES.md).
+- [x] Include `LICENSE`, `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_DEPENDENCY_LICENSES.md` in the production web build. `pnpm lint`, `pnpm typecheck` and `pnpm build` passed locally. The production Hono request handler served all three files in an in-process check. The Dockerfile copies the web build and preserves the server packages' LICENSE files.
+- [ ] Confirm the replacement Button and Ark UI ColorPicker wrapper sources and any copied dialog snippets before publication. Record the upstream revision and terms or confirm local authorship. Record the original Spinner source if available. The known matching Spinner upstream notices are included.
+- [ ] For the optional Docker image, verify license files in the final CI-built image. Record the base and final image digests, match the installed Debian binary versions to source package versions, and arrange exact corresponding source for components that require it. Verify the source delivery method before redistributing the image. See the [Docker runtime notice](../THIRD_PARTY_NOTICES.md#docker-runtime).
+- [ ] In [ISL-28](https://linear.app/bautsi/issue/ISL-28/package-a-local-first-windows-desktop-distribution-with-electron), verify the actual Windows x64 installer and installed app. Preserve the Issuel and browser notices, server package licenses, Electron `LICENSE`, `LICENSES.chromium.html`, and any supplemental runtime and installer notices. Review the actual bundled Electron, Chromium, Node.js, native modules, installer and updater components for additional attribution and source obligations.
 
 ## Branding and interface
 
@@ -87,20 +83,21 @@ This review uses repository sources, installed package metadata, selected upstre
 
 ## First release
 
-The current `package.json` version is `0.1.0`. The workflow expects `v0.1.0` to target the intended revision and publishes `ghcr.io/bautsi/issuel:0.1.0` (`linux/amd64`). The workflow publishes a container package. A GitHub Release entry requires a separate authorized action if wanted.
+The primary release is planned as a local-first Electron app for Windows x64, distributed through GitHub Releases. The Web build and Docker source deployment remain supported.
 
 1. [x] Prepare the README, source deployment guide and conditional image instructions.
-2. [ ] Select and add a project license. Resolve copied-code provenance and package the required third-party notices.
-3. [ ] Finish the rendered branding review and address any concrete findings.
-4. [ ] Run the manual MVP gates on a fresh HTTPS source deployment, including OAuth, authenticated writes and session continuity.
-5. [ ] Verify CI on the final main revision. Exercise the PR trigger separately if relevant.
-6. [ ] Confirm `package.json` and the intended tag version still match.
-7. [ ] Obtain explicit release approval and confirm the intended package visibility.
-8. [ ] Create and push the version tag from the approved main revision.
-9. [ ] Confirm **Publish to GHCR** succeeds and records a digest for the tested image.
-10. [ ] Pull the versioned image by tag and digest on a clean `linux/amd64` host. Compare both with the reported digest.
-11. [ ] Confirm package visibility matches the intended audience. Test an unauthenticated pull for public self-hosting. Apply visibility changes only after approval.
-12. [ ] Update the deployment docs with the verified image and remove the first-publication caveat.
+2. [x] Add the project MIT license and package the reviewed Web and application notices.
+3. [ ] Resolve the outstanding component provenance checks.
+4. [ ] Complete [ISL-27](https://linear.app/bautsi/issue/ISL-27/unify-application-ui-visual-identity-and-release-polish) and the rendered branding review.
+5. [ ] Complete [ISL-28](https://linear.app/bautsi/issue/ISL-28/package-a-local-first-windows-desktop-distribution-with-electron). On a clean Windows x64 machine, validate packaged first-run GitHub auth, authorization and repository isolation, representative reads and writes, Markdown editing and recovery, and session continuity after restart. Verify the installed licenses.
+6. [ ] Verify CI on the final main revision and exercise the PR trigger if relevant. Confirm the version and obtain approval for the tag and GitHub Release.
+7. [ ] Before pushing a desktop release tag, decide whether to also publish to GHCR. The current workflow publishes an image on a qualifying `v<version>` tag push. A desktop-only release needs a publication path that keeps the GHCR job from running.
+
+### Optional Web and Docker distribution
+
+- [ ] Complete the fresh HTTPS source deployment and applicable manual checks, including GitHub OAuth, authenticated writes and session continuity.
+- [ ] Before GHCR publication, complete the image licensing review and confirm package visibility and publishing approval.
+- [ ] Verify publication, then pull the versioned image by tag and digest on a clean `linux/amd64` host. Compare the digests and verify unauthenticated pull if public access is intended. Update the deployment docs after verification.
 
 ### Minimum viable live acceptance
 

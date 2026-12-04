@@ -1,10 +1,27 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'issuel-license-notices',
+      apply: 'build',
+      generateBundle() {
+        for (const fileName of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+          this.emitFile({
+            type: 'asset',
+            fileName,
+            source: readFileSync(new URL(fileName, import.meta.url)),
+          })
+        }
+      },
+    },
+  ],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
@@ -15,8 +32,11 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist/client',
+    license: { fileName: 'THIRD_PARTY_DEPENDENCY_LICENSES.md' },
     rolldownOptions: {
       output: {
+        postBanner:
+          '/*! Licenses: /LICENSE, /THIRD_PARTY_NOTICES.md, /THIRD_PARTY_DEPENDENCY_LICENSES.md */',
         strictExecutionOrder: true,
         codeSplitting: {
           groups: [

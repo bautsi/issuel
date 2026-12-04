@@ -2,6 +2,8 @@
 
 Issuel is a lightweight, self-hosted client for managing GitHub Issues. Each workspace corresponds to a GitHub repository. GitHub remains the source of truth, and Issuel has no separate issue database.
 
+The first release is planned as a local-first Electron desktop app for Windows x64. Desktop packaging is pending in [ISL-28](https://linear.app/bautsi/issue/ISL-28/package-a-local-first-windows-desktop-distribution-with-electron). Web and Docker self-hosting are supported today from source.
+
 ## Features
 
 - Sign in with a GitHub App and switch between public or private repositories available to your account and the App installation.
@@ -185,4 +187,4 @@ Use a fresh destination outside the repository. Check that the copy succeeded be
 
 ## License
 
-Issuel's project license is pending selection. See the [release checklist](docs/mvp-release-checklist.md#open-source-licensing) for third-party terms and outstanding distribution checks.
+Issuel is licensed under the [MIT License](LICENSE). See [Third-party notices](THIRD_PARTY_NOTICES.md) for included code and the [release checklist](docs/mvp-release-checklist.md#open-source-licensing) for pending distribution checks. Production web builds also include `THIRD_PARTY_DEPENDENCY_LICENSES.md` alongside the project license and notices.

@@ -35,6 +35,18 @@ verify_container() {
     echo "::error::Compose is not running the image built by this job"
     exit 1
   fi
+  docker compose exec -T issuel sh -ec '
+    for notice in /app/LICENSE /app/THIRD_PARTY_NOTICES.md \
+      /app/node_modules/hono/LICENSE /app/node_modules/@hono/node-server/LICENSE \
+      /usr/local/LICENSE /usr/local/lib/node_modules/npm/LICENSE \
+      "/opt/yarn-v$YARN_VERSION/LICENSE" /usr/share/doc/base-files/copyright \
+      /usr/share/common-licenses/GPL-2; do
+      if [ ! -s "$notice" ]; then
+        echo "Missing license file: $notice" >&2
+        exit 1
+      fi
+    done
+  '
   docker compose exec -T issuel node --input-type=module - "$phase" < .github/scripts/smoke-sqlite.mjs
 }
 
