@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
+import { Book, LockKeyhole, RefreshCw } from 'lucide-react'
 import {
   Link,
   Navigate,
@@ -10,8 +11,11 @@ import {
   useBlocker,
 } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { WorkspaceSkeleton } from '@/components/workspace-skeleton'
 import { Workspace } from '@/components/workspace'
 import { IssueDetail } from '@/components/issue-detail'
 import { RenderErrorBoundary } from '@/components/render-error-boundary'
@@ -345,7 +349,7 @@ export function WorkspaceSelector({
       ? `${workspacePath}/issue/${issueNumber}`
       : workspacePath
   return (
-    <div className="grid min-h-[calc(100svh-3.5rem)] md:grid-cols-[13.5rem_minmax(0,1fr)]">
+    <div className="grid min-h-[calc(100svh-var(--app-header-height))] md:grid-cols-[var(--app-sidebar-width)_minmax(0,1fr)]">
       {/* Normalize history without replacing the workspace layout */}
       {selected &&
         canonicalPath &&
@@ -364,36 +368,29 @@ export function WorkspaceSelector({
       <aside
         aria-labelledby="workspace-heading"
         aria-busy={loading}
-        className="flex min-w-0 flex-col border-b bg-card/40 p-3 md:sticky md:top-14 md:h-[calc(100svh-3.5rem)] md:border-r md:border-b-0"
+        className="flex min-w-0 flex-col border-b bg-sidebar px-3 py-2 md:sticky md:top-(--app-header-height) md:h-[calc(100svh-var(--app-header-height))] md:border-r md:border-b-0 md:py-3"
       >
         <div className="flex items-center justify-between px-2">
           <h2
             id="workspace-heading"
-            className="text-xs font-medium text-muted-foreground"
+            className="text-xs font-semibold text-muted-foreground"
           >
             {t('Repositories')}
           </h2>
           <Button
-            variant="outline"
+            variant="ghost"
+            size="icon"
             aria-label={t('Refresh repositories')}
             title={t('Refresh repositories')}
             onClick={refreshRepositories}
             disabled={loading}
-            className="size-7 border-transparent bg-transparent p-0 text-muted-foreground shadow-none"
+            className="size-7"
           >
-            <svg
-              aria-hidden="true"
-              className="size-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M20 7v5h-5M4 17v-5h5" />
-              <path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" />
-            </svg>
+            {loading ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <RefreshCw aria-hidden="true" className="size-3.5" />
+            )}
           </Button>
         </div>
 
@@ -402,11 +399,11 @@ export function WorkspaceSelector({
           <div role="status" className="mt-3 flex min-h-0 flex-1 flex-col">
             <span className="sr-only">{t('Loading repositories…')}</span>
             <Skeleton className="mx-1 h-8 shrink-0" />
-            <div className="mt-2 space-y-0.5">
-              {[0, 1, 2, 3].map((row) => (
+            <div className="mt-2 max-h-28 space-y-0.5 overflow-hidden md:max-h-none">
+              {[0, 1, 2].map((row) => (
                 <div
                   key={row}
-                  className="flex min-h-11 items-center gap-2.5 border border-transparent px-2 py-2"
+                  className="flex h-10 items-center gap-2 border border-transparent px-2"
                 >
                   <Skeleton className="size-4 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -456,40 +453,32 @@ export function WorkspaceSelector({
             <label htmlFor="repository-search" className="sr-only">
               {t('Search repositories')}
             </label>
-            <input
+            <Input
               id="repository-search"
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t('Find a repository…')}
-              className="mx-1 h-8 min-h-8 rounded-md border bg-background/60 px-2.5 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="mx-1 w-auto text-xs"
             />
-            <ul className="mt-2 max-h-64 space-y-0.5 overflow-y-auto md:max-h-none">
+            <ul className="mt-2 max-h-28 space-y-0.5 overflow-y-auto md:max-h-none">
               {filtered.map((repository) => {
                 const active =
                   String(repository.id) === (historyId ?? selectedId)
                 return (
                   <li key={repository.id}>
                     <Button
-                      variant="outline"
+                      variant="ghost"
                       onClick={() => selectRepository(repository)}
                       disabled={loading}
                       aria-current={active ? 'page' : undefined}
                       title={repository.full_name}
-                      className={`h-auto min-h-11 w-full justify-start gap-2.5 border-transparent px-2 py-2 text-left shadow-none ${active ? 'bg-accent' : 'bg-transparent'}`}
+                      className="group h-10 w-full justify-start gap-2 px-2 text-left text-foreground aria-[current=page]:border-primary/25 aria-[current=page]:bg-accent"
                     >
-                      <svg
+                      <Book
                         aria-hidden="true"
-                        className="size-4 shrink-0 text-muted-foreground"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M8 3v14" />
-                      </svg>
+                        className="size-4 text-muted-foreground group-aria-[current=page]:text-primary"
+                      />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-medium">
                           {repository.name}
@@ -506,19 +495,7 @@ export function WorkspaceSelector({
                           <span className="sr-only">
                             {t('Private repository')}
                           </span>
-                          <svg
-                            aria-hidden="true"
-                            className="size-3"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <rect x="5" y="10" width="14" height="11" rx="2" />
-                            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-                          </svg>
+                          <LockKeyhole aria-hidden="true" className="size-3" />
                         </span>
                       )}
                     </Button>
@@ -548,45 +525,62 @@ export function WorkspaceSelector({
         )}
 
         {/* Repository access setup and local preference notices */}
-        <div className="mt-4 space-y-3 border-t px-2 pt-3 md:mt-auto">
-          {storageUnavailable && (
-            <p
-              role="status"
-              className="text-xs leading-5 text-muted-foreground"
-            >
-              {t(
-                'Browser storage is unavailable. Your workspace choice will only be kept for this visit.',
-              )}
-            </p>
-          )}
-          {installationUrl && (
-            <a
-              href={installationUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-block text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {t('Add repositories ↗')}
-            </a>
-          )}
-          {!loading &&
-            !error &&
-            !installationUrl &&
-            repositories.length === 0 && (
-              <p className="text-xs leading-5 text-muted-foreground">
+        {(storageUnavailable ||
+          installationUrl ||
+          (!loading && !error && repositories.length === 0)) && (
+          <div className="mt-3 space-y-2 border-t px-2 pt-2 md:mt-auto">
+            {storageUnavailable && (
+              <p
+                role="status"
+                className="text-xs leading-5 text-muted-foreground"
+              >
                 {t(
-                  installationNotice === 'installation_lookup_unavailable'
-                    ? 'The installation link is temporarily unavailable. Refresh to retry.'
-                    : 'Ask the App owner for an installation link.',
+                  'Browser storage is unavailable. Your workspace choice will only be kept for this visit.',
                 )}
               </p>
             )}
-        </div>
+            {installationUrl && (
+              <a
+                href={installationUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-block rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {t('Add repositories ↗')}
+              </a>
+            )}
+            {!loading &&
+              !error &&
+              !installationUrl &&
+              repositories.length === 0 && (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {t(
+                    installationNotice === 'installation_lookup_unavailable'
+                      ? 'The installation link is temporarily unavailable. Refresh to retry.'
+                      : 'Ask the App owner for an installation link.',
+                  )}
+                </p>
+              )}
+          </div>
+        )}
+        {loading &&
+          repositories.length === 0 &&
+          !installationUrl &&
+          !storageUnavailable && (
+            <div
+              aria-hidden="true"
+              className="mt-3 border-t px-2 pt-2 md:mt-auto"
+            >
+              <div className="flex h-6 items-center">
+                <Skeleton className="h-2.5 w-24" />
+              </div>
+            </div>
+          )}
       </aside>
 
       {/* Reuse known repository metadata; protected issue reads still verify access */}
       <main
-        className="min-w-0 p-5 sm:p-6 lg:p-8"
+        className="mx-auto w-full max-w-[86rem] min-w-0 px-(--content-padding) py-5 sm:py-6"
         aria-busy={loading && !selected}
       >
         <RenderErrorBoundary
@@ -632,30 +626,7 @@ export function WorkspaceSelector({
                 onSessionExpired={onSessionExpired}
               />
             ) : loading && !selected ? (
-              <div role="status">
-                <span className="sr-only">{t('Loading workspace…')}</span>
-                <div aria-hidden="true">
-                  <Skeleton className="h-4 w-44" />
-                  <Skeleton className="mt-3 h-8 w-56 max-w-full" />
-                  <Skeleton className="mt-3 h-5 w-48" />
-
-                  {/* Keep one loading region until real issue groups are available */}
-                  <div className="mt-8 overflow-hidden rounded-xl border bg-card">
-                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
-                      <span className="font-semibold">{t('Issues')}</span>
-                      <Skeleton className="h-8 w-40" />
-                    </div>
-                    <div className="flex min-h-72 flex-col items-center justify-center gap-4 border-t">
-                      <span className="relative block h-0.5 w-12 overflow-hidden rounded-full bg-foreground/10">
-                        <span className="absolute inset-y-0 left-1/3 w-1/3 rounded-full bg-foreground/50 motion-safe:animate-[issuel-loading_1.6s_ease-in-out_infinite]" />
-                      </span>
-                      <p className="text-xs text-muted-foreground">
-                        {t('Loading workspace…')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <WorkspaceSkeleton />
             ) : error ? (
               <h1 className="text-xl font-semibold">
                 {t('Workspace unavailable')}

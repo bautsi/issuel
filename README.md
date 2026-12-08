@@ -127,6 +127,8 @@ If changing the API port, set `PORT` in the shell before starting `pnpm dev` (`$
 
 `components.json` configures shadcn/ui and the optional `@reui` Radix Vega registry. The project config includes the [shadcn MCP server](https://ui.shadcn.com/docs/mcp). Follow the [component selection policy](AGENTS.md#ui-component-selection-policy) and inspect new items before adding them.
 
+Issuel's shared form controls, menus, tooltips, badges and alerts include local adaptations of ReUI. See [Third-party notices](THIRD_PARTY_NOTICES.md#ui-source-review) for the source revision and license.
+
 ```sh
 pnpm dlx shadcn@latest view @reui/c-alert-1
 pnpm dlx shadcn@latest add @reui/c-alert-1 --dry-run

@@ -1,8 +1,10 @@
 {
+  "Connect your GitHub account to open your repositories and issues.": "連結 GitHub 帳號以開啟你的儲存庫與 Issues。",
   "Create \"{{name}}\"": "建立「{{name}}」",
   "Create label": "建立標籤",
   "Name": "名稱",
   "Color (HEX)": "顏色（HEX）",
+  "Hue": "色相",
   "Pick a color": "選擇顏色",
   "Sample color": "從螢幕取色",
   "Description (optional)": "描述（選填）",

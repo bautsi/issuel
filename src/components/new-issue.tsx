@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Trans, useTranslation } from 'react-i18next'
 import { RepositorySettingsLink } from '@/components/repository-settings'
+import { NewIssueButton } from '@/components/new-issue-button'
 import { Button } from '@/components/ui/button'
+import { DialogClose, DialogSurface, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
@@ -36,7 +39,8 @@ export function NewIssue({
   const titleErrorId = useId()
   const defaultStatuses = useRepositoryStatuses()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null)
+  const [open, setOpen] = useState(false)
   const mounted = useRef(true)
   const draft = useLocalDraft(userId, repositoryId)
   const { title, body, status } = draft.value
@@ -72,7 +76,7 @@ export function NewIssue({
     if (!(await draft.clear()) || !mounted.current) return
     unsavedRef.current = false
     if (write.isSuccess) write.reset()
-    dialog?.close()
+    setOpen(false)
   }
 
   /** Preserve the draft until a confirmed result, without automatically retrying an uncertain write. */
@@ -93,7 +97,7 @@ export function NewIssue({
       if (!(await draft.clear(draft.value))) return
       if (!mounted.current) return
       unsavedRef.current = false
-      dialog?.close()
+      setOpen(false)
       const [owner, name] = issue.full_name.split('/')
       navigate(
         `/workspace/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issue/${issue.number}`,
@@ -117,26 +121,16 @@ export function NewIssue({
   return (
     <>
       {/* Explicit creation entry point */}
-      <Button
-        className="h-8 text-xs"
-        disabled={denied}
-        onClick={() => dialog?.showModal()}
-      >
-        + {t('New issue')}
-      </Button>
+      <NewIssueButton disabled={denied} onClick={() => setOpen(true)} />
 
-      {/* Modal draft uses native focus trapping and Escape handling */}
-      <dialog
+      <DialogSurface
+        open={open}
         ref={setDialog}
-        aria-labelledby="new-issue-heading"
-        onCancel={(event) => {
-          event.preventDefault()
-          void cancel()
-        }}
-        className="fixed inset-0 m-auto max-h-[90svh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/60"
+        onDismiss={() => void cancel()}
+        className="max-w-2xl"
       >
         <form
-          className="space-y-5 p-6"
+          className="space-y-4 p-5 sm:p-6"
           aria-busy={write.isPending}
           onSubmit={(event) => {
             event.preventDefault()
@@ -144,13 +138,12 @@ export function NewIssue({
           }}
         >
           {/* Draft fields */}
-          <h2 id="new-issue-heading" className="text-lg font-semibold">
+          <DialogTitle className="text-lg font-semibold">
             {t('New issue')}
-          </h2>
+          </DialogTitle>
           <label className="block text-xs font-medium">
             {t('Title')}
-            <input
-              autoFocus
+            <Input
               required
               aria-invalid={invalidTitle}
               aria-describedby={invalidTitle ? titleErrorId : undefined}
@@ -161,7 +154,7 @@ export function NewIssue({
               onChange={(event) =>
                 draft.change({ ...draft.value, title: event.target.value })
               }
-              className="mt-2 block w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-1.5 block w-full"
             />
             {invalidTitle && (
               <span id={titleErrorId} className="mt-1 block text-destructive">
@@ -248,15 +241,13 @@ export function NewIssue({
               }
             />
           )}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
+          <div className="dialog-footer">
+            <DialogClose
+              render={<Button variant="outline" />}
               disabled={!draft.ready || draft.clearing || write.isPending}
-              onClick={() => void cancel()}
             >
               {t(hasDraft || draft.error ? 'Discard draft' : 'Cancel')}
-            </Button>
+            </DialogClose>
             <Button
               type="submit"
               disabled={
@@ -272,7 +263,7 @@ export function NewIssue({
             </Button>
           </div>
         </form>
-      </dialog>
+      </DialogSurface>
     </>
   )
 }

@@ -8,8 +8,12 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-popover: var(--popover);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
@@ -34,28 +38,34 @@
 :root {
   color-scheme: dark;
   font-family: var(--font-sans);
-  --radius: 0.625rem;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --destructive-foreground: var(--color-red-700);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --radius: 0.5rem;
+  --app-header-height: 3rem;
+  --app-sidebar-width: 13rem;
+  --content-padding: clamp(1rem, 2.5vw, 2rem);
+  --background: #171717;
+  --foreground: #f1f1f1;
+  --sidebar: #111111;
+  --card: #1e1e1e;
+  --card-foreground: var(--foreground);
+  --popover: #242424;
+  --primary: #eeeeee;
+  --primary-foreground: #171717;
+  --secondary: #303030;
+  --muted: #242424;
+  --muted-foreground: #ababab;
+  --accent: #343434;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff9a9a;
+  --destructive-foreground: #351618;
+  --border: #333333;
+  --input: #4b4b4b;
+  --ring: #bfbfbf;
+  --info: #9abfff;
+  --info-foreground: var(--info);
+  --success: #87d4a9;
+  --success-foreground: var(--success);
+  --warning: #edc278;
+  --warning-foreground: var(--warning);
 }
 
 @layer base {
@@ -65,6 +75,12 @@
 
   html {
     scrollbar-gutter: stable;
+    scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
+  }
+
+  /* Radix's scroll lock reserves its own space for the removed scrollbar. */
+  html:has(> body[data-scroll-locked]) {
+    scrollbar-gutter: auto !important;
   }
 
   body {
@@ -76,13 +92,77 @@
   }
 }
 
-@keyframes issuel-loading {
-  0% {
-    transform: translateX(-200%);
+@layer components {
+  body[data-scroll-locked] .app-header::after {
+    content: '';
+    position: absolute;
+    inset-block: 0 -1px;
+    left: 100%;
+    width: var(--removed-body-scroll-bar-size, 0px);
+    border-bottom: 1px solid var(--border);
+    background: inherit;
+    pointer-events: none;
   }
 
-  100% {
-    transform: translateX(200%);
+  .workspace-search-tools {
+    @apply mt-4 flex flex-wrap items-center gap-2;
+  }
+
+  .workspace-search-field {
+    @apply flex min-w-40 flex-[1_1_14rem] items-center gap-1.5;
+  }
+
+  .workspace-list-toolbar {
+    @apply flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-1.5;
+  }
+
+  .workspace-count-row {
+    @apply border-t px-4 py-3 text-xs text-muted-foreground;
+  }
+
+  .workspace-empty-group {
+    @apply border-t px-4 py-5 text-xs text-muted-foreground;
+  }
+
+  .workspace-issue-row {
+    @apply flex h-10 min-w-0 items-center gap-2 border-t px-3 sm:gap-3 sm:px-4;
+  }
+
+  .field-control {
+    @apply min-h-8 rounded-md border border-input bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-invalid:border-destructive;
+  }
+
+  .menu-surface {
+    @apply rounded-lg border bg-popover p-1 text-card-foreground shadow-lg outline-none;
+  }
+
+  .feedback-surface {
+    --feedback-color: var(--info);
+    border-color: color-mix(in oklab, var(--feedback-color) 30%, var(--border));
+  }
+
+  .feedback-surface[data-feedback-tone='error'] {
+    --feedback-color: var(--destructive);
+  }
+
+  .feedback-surface[data-feedback-tone='warning'] {
+    --feedback-color: var(--warning);
+  }
+
+  .feedback-surface[data-feedback-tone='success'] {
+    --feedback-color: var(--success);
+  }
+
+  .menu-option {
+    @apply relative flex min-h-8 items-center gap-2 rounded-md px-2 text-sm outline-none aria-checked:text-primary data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50;
+  }
+
+  .dialog-footer {
+    @apply flex flex-wrap items-center justify-end gap-2 border-t pt-4;
+  }
+
+  .list-state {
+    @apply flex min-h-32 flex-col items-center justify-center gap-2 border-t px-4 py-6 text-center text-sm text-muted-foreground;
   }
 }
 
@@ -132,10 +212,10 @@
 .issue-markdown input[type='checkbox'] {
   margin-left: -1.4em;
   margin-right: 0.6em;
-  accent-color: #a78bfa;
+  accent-color: var(--primary);
 }
 .issue-markdown a {
-  color: #a5b4fc;
+  color: var(--info);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -243,14 +323,11 @@
 
 /* Rich editing shares reading styles while containing wide tables and code blocks. */
 .markdown-editor .editor-control {
-  height: 1.75rem;
-  border-radius: 0.25rem;
-  padding-inline: 0.4rem;
-  font-size: 0.75rem;
+  @apply h-7 rounded-md px-2 text-xs font-medium;
 }
 .markdown-editor .editor-control:hover,
 .markdown-editor .editor-control[aria-pressed='true'] {
-  background: var(--muted);
+  background: var(--accent);
 }
 .markdown-editor .editor-control:focus-visible {
   outline: 2px solid var(--ring);
@@ -303,14 +380,4 @@
 }
 .markdown-rich .ProseMirror-selectednode {
   outline: 2px solid var(--ring);
-}
-
-.dark {
-  --destructive-foreground: var(--color-red-400);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-400);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-400);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-400);
 }

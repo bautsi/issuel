@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Menu } from '@base-ui/react/menu'
+import { Menu, MenuInput, MenuPopup } from '@/components/ui/searchable-menu'
 import { useQuery } from '@tanstack/react-query'
-import { CheckIcon, ChevronDownIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Settings2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { Button } from '@/components/ui/button'
+import { DialogClose, DialogSurface, DialogTitle } from '@/components/ui/dialog'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { feedbackMessage, notify } from '@/lib/notify'
 import { useRepositoryConfig } from '@/lib/use-repository-config'
@@ -21,20 +22,19 @@ import type { OpenIssueStatus, StatusMapping } from '../../server/issue-status'
 import type { readIssueOptions } from '../../server/issue-detail'
 
 const settingsTriggerId = 'repository-settings-trigger'
-const mappingOptionClass =
-  'relative flex cursor-default items-center rounded-sm py-2 pr-8 pl-2 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-50'
+const mappingOptionClass = 'menu-option cursor-default pr-8'
 
 /** Open the current repository's settings from inline issue feedback. */
 export function RepositorySettingsLink({ children }: { children?: ReactNode }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       aria-haspopup="dialog"
-      className="cursor-pointer underline underline-offset-2"
+      className="inline h-auto rounded-none p-0 text-inherit underline underline-offset-2 hover:bg-transparent"
       onClick={() => document.getElementById(settingsTriggerId)?.click()}
     >
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -50,7 +50,7 @@ export function RepositorySettings({
   const config = useRepositoryConfig()
   const { userId, repositoryId } = config.data
   const [open, setOpen] = useState(config.data.validationErrors.length > 0)
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState<{
     mapping: StatusMapping
     sha: string | null
@@ -171,10 +171,6 @@ export function RepositorySettings({
     errors.length === 0 &&
     !config.save.error
 
-  useEffect(() => {
-    if (open && dialog && !dialog.open) dialog.showModal()
-  }, [open, dialog])
-
   /** Change the local draft while keeping the original SHA for the separate Save action. */
   function chooseLabel(status: OpenIssueStatus, label: string | null) {
     setDraft((current) => ({
@@ -191,7 +187,6 @@ export function RepositorySettings({
   /** Keep unsaved choices when dismissing the modal and prevent dismissal during requests. */
   function close() {
     if (busy.current || pending) return
-    dialog?.close()
     setOpen(false)
   }
 
@@ -248,59 +243,34 @@ export function RepositorySettings({
       <Button
         id={settingsTriggerId}
         type="button"
-        variant="outline"
+        variant="ghost"
+        size="icon"
         aria-label={t('Settings')}
         title={t('Settings')}
         aria-haspopup="dialog"
-        className="size-8 border-transparent bg-transparent p-0 text-muted-foreground shadow-none"
         onClick={() => setOpen(true)}
       >
-        <svg
-          aria-hidden="true"
-          className="size-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="m9 3-.6 2.4-2 1.2L4 6l-2 3.5 1.8 1.8v2.4L2 15.5 4 19l2.4-.6 2 1.2L9 22h6l.6-2.4 2-1.2 2.4.6 2-3.5-1.8-1.8v-2.4L22 9.5 20 6l-2.4.6-2-1.2L15 3Z" />
-          <circle cx="12" cy="12.5" r="3" />
-        </svg>
+        <Settings2 aria-hidden="true" />
       </Button>
 
-      {/* Modal settings keep focus and label menus inside the native dialog */}
-      <dialog
+      <DialogSurface
+        open={open}
         ref={setDialog}
-        aria-labelledby="repository-settings-heading"
-        onCancel={(event) => {
-          event.preventDefault()
-          close()
-        }}
-        onClose={(event) => {
-          if (!event.currentTarget.open) setOpen(false)
-        }}
-        className="fixed inset-0 m-auto max-h-[90svh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border bg-card p-6 text-card-foreground shadow-2xl backdrop:bg-black/60"
+        onDismiss={close}
+        className="max-w-2xl p-5 sm:p-6"
       >
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <h2
-            id="repository-settings-heading"
-            className="text-lg font-semibold"
-          >
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <DialogTitle className="text-lg font-semibold">
             {t('Settings')} · {t('Status mapping')}
-          </h2>
-          <Button
-            type="button"
-            variant="outline"
+          </DialogTitle>
+          <DialogClose
+            render={<Button variant="outline" size="icon" />}
             aria-label={t('Close')}
             title={t('Close')}
             disabled={pending}
-            className="size-8 shrink-0 p-0"
-            onClick={close}
           >
-            <span aria-hidden="true">×</span>
-          </Button>
+            <X aria-hidden="true" />
+          </DialogClose>
         </div>
 
         {/* Existing-label mapping and explicit persistence */}
@@ -309,9 +279,6 @@ export function RepositorySettings({
             <p className="text-xs text-muted-foreground">
               {t('Config file')}: .github/issuel-client.yml ·{' '}
               {config.data.branch}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t('Saving config does not modify issues or create labels.')}
             </p>
             {initializing && (
               <p role="status">
@@ -352,7 +319,7 @@ export function RepositorySettings({
                 return (
                   <div
                     key={status.id}
-                    className="flex flex-wrap items-center justify-between gap-3"
+                    className="grid min-h-12 items-center gap-2 border-t py-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] sm:gap-3"
                   >
                     <div>
                       <p>
@@ -404,7 +371,7 @@ export function RepositorySettings({
                       >
                         <Menu.Trigger
                           aria-label={`${t(status.title)} ${t('Status mapping')}`}
-                          className="flex h-9 w-64 max-w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                          className="field-control flex h-8 w-full min-w-0 items-center justify-between gap-2 hover:bg-accent aria-expanded:bg-accent"
                         >
                           <span className="truncate">
                             {selectedLabel ?? t('Fallback only')}
@@ -421,11 +388,11 @@ export function RepositorySettings({
                             sideOffset={4}
                             className="z-50"
                           >
-                            <Menu.Popup className="flex max-h-[var(--available-height)] w-64 max-w-[85vw] flex-col overflow-hidden rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none">
-                              <Menu.Input
+                            <MenuPopup className="flex max-h-(--available-height) w-64 max-w-[calc(100vw-2rem)] flex-col overflow-hidden">
+                              <MenuInput
                                 aria-label={t('Search labels')}
                                 placeholder={t('Search labels')}
-                                className="mb-1 h-8 w-full shrink-0 rounded border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="mb-1 w-full shrink-0 text-xs"
                               />
                               <Menu.List className="min-h-0 overflow-y-auto">
                                 <Menu.RadioGroup
@@ -481,7 +448,7 @@ export function RepositorySettings({
                                     {t('No labels found.')}
                                   </Menu.Empty>
                                 )}
-                            </Menu.Popup>
+                            </MenuPopup>
                           </Menu.Positioner>
                         </Menu.Portal>
                       </Menu.Root>
@@ -492,7 +459,7 @@ export function RepositorySettings({
 
             {/* Validation and remote save feedback */}
             {dirty && (
-              <p role="status" className="text-amber-400">
+              <p role="status" className="text-warning">
                 {t('Unsaved changes')}
               </p>
             )}
@@ -504,7 +471,7 @@ export function RepositorySettings({
               />
             )}
             {unusedLabels.length > 0 && (
-              <div role="status" className="space-y-1 text-amber-400">
+              <div role="status" className="space-y-1 text-warning">
                 <p>{t('Status labels not used by any issue:')}</p>
                 <ul className="list-disc ps-5">
                   {unusedLabels.map((label) => (
@@ -563,7 +530,7 @@ export function RepositorySettings({
             )}
 
             {/* Save, discard and draft-preserving remote reload */}
-            <div className="flex flex-wrap gap-2">
+            <div className="dialog-footer">
               <Button disabled={!canSave} onClick={() => void save()}>
                 {t(
                   config.save.isPending
@@ -595,27 +562,25 @@ export function RepositorySettings({
             </div>
           </div>
         )}
-      </dialog>
-
-      {/* React dialog events bubble, so Create Label needs its own dialog tree. */}
-      {open && labelToCreate && (
-        <CreateLabelDialog
-          userId={userId}
-          repositoryId={repositoryId}
-          initialName={labelToCreate.name}
-          onCreated={(label) => chooseLabel(labelToCreate.status, label.name)}
-          onReload={async () =>
-            (await labels.refetch({ throwOnError: true })).data?.labels ?? []
-          }
-          onClose={(existingName) => {
-            if (existingName) {
-              setLabelSearch(existingName)
-              setPicker(labelToCreate.status)
+        {open && labelToCreate && (
+          <CreateLabelDialog
+            userId={userId}
+            repositoryId={repositoryId}
+            initialName={labelToCreate.name}
+            onCreated={(label) => chooseLabel(labelToCreate.status, label.name)}
+            onReload={async () =>
+              (await labels.refetch({ throwOnError: true })).data?.labels ?? []
             }
-            setLabelToCreate(null)
-          }}
-        />
-      )}
+            onClose={(existingName) => {
+              if (existingName) {
+                setLabelSearch(existingName)
+                setPicker(labelToCreate.status)
+              }
+              setLabelToCreate(null)
+            }}
+          />
+        )}
+      </DialogSurface>
     </>
   )
 }

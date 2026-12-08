@@ -1,8 +1,16 @@
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { LogIn } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { LanguageSelect } from '@/components/language-select'
 import { notificationManager, notify } from '@/lib/notify'
@@ -34,7 +42,6 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [sessionChecked, setSessionChecked] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
-  const [failedAvatarId, setFailedAvatarId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [configured, setConfigured] = useState(true)
   const [callbackError] = useState(() =>
@@ -185,7 +192,7 @@ export default function App() {
   if (loading || !sessionChecked) {
     return (
       <main
-        className="flex min-h-svh items-center justify-center bg-background bg-[radial-gradient(ellipse_at_center,var(--card)_0%,var(--background)_65%)] p-6 text-foreground"
+        className="flex min-h-svh items-center justify-center bg-background p-6 text-foreground"
         aria-busy={loading}
       >
         {/* Session resolution precedes both login and repository content */}
@@ -193,17 +200,17 @@ export default function App() {
           className="max-w-sm text-center"
           role={loading ? 'status' : undefined}
         >
-          <h1 className="text-[28px] font-semibold tracking-[-0.06em]">
-            Issuel
-          </h1>
+          <img
+            src="/issuel.svg"
+            alt=""
+            width="40"
+            height="40"
+            className="mx-auto mb-3"
+          />
+          <h1 className="text-2xl font-semibold tracking-tight">Issuel</h1>
           {loading ? (
             <>
-              <span
-                aria-hidden="true"
-                className="relative mx-auto mt-5 block h-0.5 w-12 overflow-hidden rounded-full bg-foreground/10"
-              >
-                <span className="absolute inset-y-0 left-1/3 w-1/3 rounded-full bg-foreground/60 motion-safe:animate-[issuel-loading_1.6s_ease-in-out_infinite]" />
-              </span>
+              <Spinner className="mx-auto mt-5 text-primary" />
               <span className="sr-only">{t('Checking your session')}</span>
               {error && (
                 <p className="mt-4 text-sm text-muted-foreground">{t(error)}</p>
@@ -241,76 +248,77 @@ export default function App() {
     return (
       <div className="min-h-svh bg-background text-foreground">
         {/* Account and session actions */}
-        <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-3 border-b bg-background px-4 py-2">
-          <span className="text-sm font-semibold tracking-tight">Issuel</span>
+        <header className="app-header sticky top-0 z-20 flex min-h-(--app-header-height) flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-1.5">
+          <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight">
+            <img src="/issuel.svg" alt="" width="24" height="24" />
+            Issuel
+          </span>
           <div className="ml-auto flex items-center gap-3">
             {/* Language menu */}
             <LanguageSelect />
 
             {/* Avatar and account actions */}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   aria-label={loggingOut ? t('Logging out…') : `@${user.login}`}
                   aria-busy={loggingOut}
                   title={`@${user.login}`}
                   disabled={loggingOut}
                   className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted p-0 outline-none ring-offset-2 ring-offset-background transition-shadow hover:ring-2 hover:ring-foreground/25 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    {user.login.slice(0, 1).toUpperCase()}
-                  </span>
-                  {failedAvatarId !== user.id && (
-                    <img
+                  <Avatar className="size-full">
+                    <AvatarImage
                       src={`https://avatars.githubusercontent.com/u/${encodeURIComponent(user.id)}?s=64`}
                       alt=""
-                      className="absolute inset-0 size-full rounded-full object-cover"
                       referrerPolicy="no-referrer"
-                      onError={() => setFailedAvatarId(user.id)}
                     />
-                  )}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  side="bottom"
-                  align="end"
-                  sideOffset={8}
-                  collisionPadding={8}
-                  aria-label={`@${user.login}`}
-                  className="z-50 min-w-36 rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none"
+                    <AvatarFallback aria-hidden="true">
+                      {user.login.slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                collisionPadding={8}
+                aria-label={`@${user.login}`}
+                className="min-w-36"
+              >
+                <DropdownMenuItem
+                  disabled={loggingOut}
+                  onSelect={() => void logout()}
+                  className="cursor-pointer"
                 >
-                  <DropdownMenu.Item
-                    disabled={loggingOut}
-                    onSelect={() => void logout()}
-                    className="flex cursor-pointer select-none items-center rounded-sm px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
-                  >
-                    {t(loggingOut ? 'Logging out…' : 'Logout')}
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+                  {t(loggingOut ? 'Logging out…' : 'Logout')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-          {error && (
-            <FeedbackAlert
-              className="w-full"
-              variant="warning"
-              title={t('GitHub authorization incomplete')}
-              description={t(error)}
-            />
-          )}
         </header>
+        {error && (
+          <FeedbackAlert
+            className="mx-4 mt-3"
+            variant="warning"
+            title={t('GitHub authorization incomplete')}
+            description={t(error)}
+          />
+        )}
 
         {/* User-scoped repository routing */}
         {!loggingOut && (
           <QueryClientProvider client={queryClient}>
             <Suspense
               fallback={
-                <p role="status" className="p-6 text-sm text-muted-foreground">
+                <p
+                  role="status"
+                  className="flex items-center gap-2 p-6 text-sm text-muted-foreground"
+                >
+                  <Spinner />
                   {t('Loading workspace…')}
                 </p>
               }
@@ -328,86 +336,48 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-svh bg-background text-foreground">
-      {/* Header */}
-      <header className="border-b">
-        <div className="mx-auto flex h-20 max-w-5xl items-center gap-3 px-6">
-          <span
-            aria-hidden="true"
-            className="flex size-9 items-center justify-center rounded-lg bg-primary text-lg font-semibold text-primary-foreground"
-          >
-            i
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Issuel</span>
-          <span className="ml-auto text-xs font-medium text-muted-foreground">
-            {t('GITHUB ISSUES CLIENT')}
-          </span>
-          <LanguageSelect />
-        </div>
+    <div className="flex min-h-svh flex-col">
+      <header className="app-header relative flex min-h-(--app-header-height) items-center justify-end border-b bg-sidebar px-4">
+        <LanguageSelect />
       </header>
-
-      {/* Introduction */}
-      <main className="mx-auto max-w-5xl px-6 py-16 sm:py-24">
-        <p className="mb-5 text-xs font-semibold tracking-widest text-muted-foreground">
-          {t('A FOCUSED WORKSPACE')}
-        </p>
-        <h1 className="max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">
-          {t('A little more clarity.')}
-          <br />
-          {t('A little less issue.')}
-        </h1>
-        <p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground">
-          {t(
-            'A simpler way to work with GitHub Issues. Connect your GitHub account to get started.',
-          )}
-        </p>
-
-        {/* GitHub authentication */}
+      <main className="grid flex-1 place-items-center px-5 py-10">
         <section
           aria-labelledby="connection-heading"
-          className="mt-12 max-w-xl rounded-xl border bg-card p-6 text-card-foreground shadow-sm sm:p-8"
+          className="w-full max-w-sm"
         >
-          <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="size-2 rounded-full bg-muted-foreground"
-            />
-            <h2 id="connection-heading" className="font-semibold">
-              {t('Connect your workspace')}
-            </h2>
-          </div>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            {t('Sign in securely with your GitHub account.')}
-          </p>
-          <p
-            role="status"
-            aria-live="polite"
-            className="mt-5 min-h-6 text-sm text-muted-foreground"
+          <img
+            src="/issuel.svg"
+            alt=""
+            width="48"
+            height="48"
+            className="mb-5"
+          />
+          <h1
+            id="connection-heading"
+            className="text-3xl font-semibold tracking-tight"
           >
+            Issuel
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {t(
-              loading
-                ? 'Checking your session…'
-                : 'Your GitHub tokens stay on the server.',
+              'Connect your GitHub account to open your repositories and issues.',
             )}
           </p>
-
-          {/* Authentication errors */}
           {error && (
             <FeedbackAlert
-              className="mt-3"
+              className="mt-4"
               title={t('GitHub connection needs attention')}
               description={t(error)}
             />
           )}
-
-          {/* Authentication actions */}
-          <div className="mt-5 flex gap-3">
+          <div className="mt-6 flex flex-wrap gap-2">
             <form method="post" action="/api/auth/login">
-              <Button type="submit" disabled={loading || !configured}>
+              <Button type="submit" disabled={!configured}>
+                <LogIn aria-hidden="true" />
                 {t('Connect GitHub')}
               </Button>
             </form>
-            {error && !loading && (
+            {error && (
               <Button
                 variant="outline"
                 onClick={() => window.location.reload()}
@@ -418,11 +388,6 @@ export default function App() {
           </div>
         </section>
       </main>
-
-      {/* Footer */}
-      <footer className="mx-auto max-w-5xl px-6 pb-8 text-xs text-muted-foreground">
-        {t('Issuel · Made for focus.')}
-      </footer>
     </div>
   )
 }

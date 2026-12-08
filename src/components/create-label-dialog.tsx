@@ -1,31 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { DialogClose, DialogSurface, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
-import {
-  ColorPicker,
-  ColorPickerArea,
-  ColorPickerAreaThumb,
-  ColorPickerContent,
-  ColorPickerControl,
-  ColorPickerEyeDropperTrigger,
-  ColorPickerSlider,
-  ColorPickerSwatchPreview,
-  ColorPickerTrigger,
-  ColorPickerView,
-} from '@/components/ui/color-picker'
+import { LabelColorPicker } from '@/components/ui/color-picker'
 import { IssueReadError } from '@/lib/issues'
 import { feedbackMessage, notify } from '@/lib/notify'
 import { useCreateLabel } from '@/lib/use-create-label'
 import type { RepositoryLabel } from '@/lib/use-create-label'
 
-const inputClass =
-  'mt-2 block w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const inputClass = 'mt-1.5'
 const defaultColor = '#6e7681'
-const canSampleColor =
-  typeof window !== 'undefined' &&
-  'EyeDropper' in window &&
-  typeof window.EyeDropper === 'function'
 
 function isBeforeRetryDeadline(retryAt: number) {
   return Date.now() < retryAt
@@ -57,10 +43,9 @@ export function CreateLabelDialog({
   onClose: (existingName?: string) => void
 }) {
   const { t } = useTranslation()
-  const heading = useId()
   const nameErrorId = useId()
   const colorInputId = useId()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   const busy = useRef(false)
   const [operation, setOperation] = useState<
     'create' | 'assign' | 'reload' | null
@@ -108,12 +93,6 @@ export function CreateLabelDialog({
   const needsReload = !!error && (error.status === 409 || error.status >= 500)
 
   useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-
-  useEffect(() => {
     if (!retryAt) return
     const timer = window.setTimeout(
       () => setWaitedUntil(retryAt),
@@ -123,7 +102,6 @@ export function CreateLabelDialog({
   }, [retryAt])
 
   function close(existingName?: string) {
-    dialog.current?.close()
     onClose(existingName)
   }
 
@@ -150,7 +128,7 @@ export function CreateLabelDialog({
         })
         .catch((failure: unknown) => {
           if (
-            dialog.current?.open &&
+            dialog.current?.isConnected &&
             !(
               failure instanceof IssueReadError &&
               ([401, 403, 404, 409].includes(failure.status) ||
@@ -161,12 +139,12 @@ export function CreateLabelDialog({
             notify.error('Could not create label', failure)
           return null
         })
-      if (!label || !dialog.current?.open) return
+      if (!label || !dialog.current?.isConnected) return
       if (assignToIssue) setOperation('assign')
       await onCreated(label)
-      if (!assignToIssue && dialog.current?.open)
+      if (!assignToIssue && dialog.current?.isConnected)
         notify.success('Label created')
-      if (dialog.current?.open) close()
+      if (dialog.current?.isConnected) close()
     } finally {
       busy.current = false
       setOperation(null)
@@ -182,7 +160,7 @@ export function CreateLabelDialog({
     setFeedback(undefined)
     try {
       const labels = await onReload()
-      if (!dialog.current?.open) return
+      if (!dialog.current?.isConnected) return
       const existing = labels.find(
         (label) => label.name.toLowerCase() === attemptedName,
       )
@@ -211,13 +189,11 @@ export function CreateLabelDialog({
   }
 
   return (
-    <dialog
+    <DialogSurface
+      open
       ref={dialog}
-      aria-labelledby={heading}
-      className="fixed inset-0 m-auto max-h-[90svh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-xl border bg-card p-6 text-card-foreground shadow-2xl backdrop:bg-black/60"
-      onCancel={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
+      className="max-w-md p-5 sm:p-6"
+      onDismiss={() => {
         if (!busy.current) close()
       }}
     >
@@ -228,14 +204,13 @@ export function CreateLabelDialog({
           void submit()
         }}
       >
-        <h2 id={heading} className="mb-4 text-lg font-semibold">
+        <DialogTitle className="mb-4 text-lg font-semibold">
           {t('Create label')}
-        </h2>
+        </DialogTitle>
         <fieldset disabled={working} className="space-y-4">
           <label className="block text-xs font-medium">
             {t('Name')}
-            <input
-              autoFocus
+            <Input
               required
               aria-invalid={!!nameError}
               aria-describedby={nameError ? nameErrorId : undefined}
@@ -251,70 +226,31 @@ export function CreateLabelDialog({
           </label>
           <div className="text-xs font-medium">
             <label htmlFor={colorInputId}>{t('Color (HEX)')}</label>
-            <ColorPicker
-              className="w-full"
+            <LabelColorPicker
+              container={dialog}
               disabled={working}
-              format="hsla"
-              positioning={{ placement: 'bottom-start', strategy: 'fixed' }}
               value={color.value}
-              onValueChange={({ value, valueAsString }) =>
-                setColor({
-                  input: value.toString('hex').toLowerCase(),
-                  value: valueAsString,
-                })
-              }
+              onChange={(hex, value) => setColor({ input: hex, value })}
             >
-              <ColorPickerControl className="mt-2 w-full gap-1 rounded-md border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring">
-                <ColorPickerTrigger
-                  aria-label={t('Pick a color')}
-                  className="flex size-7 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ColorPickerSwatchPreview
-                    aria-hidden="true"
-                    className="size-5"
-                  />
-                </ColorPickerTrigger>
-                <input
-                  id={colorInputId}
-                  required
-                  aria-invalid={!!colorError}
-                  aria-describedby={
-                    colorError ? `${colorInputId}-error` : undefined
-                  }
-                  value={color.input}
-                  onChange={(event) => {
-                    const input = event.target.value
-                    const nextHex = labelColorHex(input)
-                    setColor((current) => ({
-                      input,
-                      value: nextHex ? `#${nextHex}` : current.value,
-                    }))
-                  }}
-                  className="min-w-0 flex-1 bg-transparent py-2 pr-1 font-mono text-sm uppercase outline-none disabled:opacity-50"
-                />
-              </ColorPickerControl>
-              <ColorPickerContent
-                container={dialog}
-                aria-label={t('Pick a color')}
-                className="max-w-[calc(100vw-2rem)]"
-              >
-                <ColorPickerArea>
-                  <ColorPickerAreaThumb />
-                </ColorPickerArea>
-                <ColorPickerView format="hsla">
-                  <div className="flex items-center gap-2">
-                    {canSampleColor && (
-                      <ColorPickerEyeDropperTrigger
-                        aria-label={t('Sample color')}
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <ColorPickerSlider channel="hue" />
-                    </div>
-                  </div>
-                </ColorPickerView>
-              </ColorPickerContent>
-            </ColorPicker>
+              <Input
+                id={colorInputId}
+                required
+                aria-invalid={!!colorError}
+                aria-describedby={
+                  colorError ? `${colorInputId}-error` : undefined
+                }
+                value={color.input}
+                onChange={(event) => {
+                  const input = event.target.value
+                  const nextHex = labelColorHex(input)
+                  setColor((current) => ({
+                    input,
+                    value: nextHex ? `#${nextHex}` : current.value,
+                  }))
+                }}
+                className="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent px-1.5 font-mono uppercase focus-visible:ring-0"
+              />
+            </LabelColorPicker>
             {colorError && (
               <span
                 id={`${colorInputId}-error`}
@@ -326,7 +262,7 @@ export function CreateLabelDialog({
           </div>
           <label className="block text-xs font-medium">
             {t('Description (optional)')}
-            <input
+            <Input
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               className={inputClass}
@@ -363,7 +299,7 @@ export function CreateLabelDialog({
             </p>
           )
         )}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div className="dialog-footer mt-5">
           {needsReload && (
             <Button
               type="button"
@@ -374,14 +310,9 @@ export function CreateLabelDialog({
               {t(operation === 'reload' ? 'Loading…' : 'Reload labels')}
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={working}
-            onClick={() => close()}
-          >
+          <DialogClose render={<Button variant="outline" />} disabled={working}>
             {t('Cancel')}
-          </Button>
+          </DialogClose>
           <Button
             type="submit"
             disabled={
@@ -404,6 +335,6 @@ export function CreateLabelDialog({
           </Button>
         </div>
       </form>
-    </dialog>
+    </DialogSurface>
   )
 }

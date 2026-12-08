@@ -1,3 +1,4 @@
+import { Table } from '@/components/ui/table'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -95,11 +96,7 @@ export function IssueMarkdown({
                 {alt || 'GitHub'}
               </a>
             ),
-          table: ({ children }) => (
-            <div className="overflow-x-auto">
-              <table>{children}</table>
-            </div>
-          ),
+          table: ({ children }) => <Table>{children}</Table>,
         }}
       >
         {body}

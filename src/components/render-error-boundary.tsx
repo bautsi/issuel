@@ -73,7 +73,7 @@ export function RenderErrorFallback({
   const editor = scope === 'editor'
   const alert = (
     <FeedbackAlert
-      className="w-full max-w-lg"
+      className="w-full max-w-xl p-4"
       variant="warning"
       title={
         editor
@@ -103,7 +103,7 @@ export function RenderErrorFallback({
         )
       }
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
           ref={focusRecoveryButton}
           variant="outline"

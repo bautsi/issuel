@@ -1,8 +1,10 @@
 {
+  "Connect your GitHub account to open your repositories and issues.": "Connect your GitHub account to open your repositories and issues.",
   "Create \"{{name}}\"": "Create \"{{name}}\"",
   "Create label": "Create label",
   "Name": "Name",
   "Color (HEX)": "Color (HEX)",
+  "Hue": "Hue",
   "Pick a color": "Pick a color",
   "Sample color": "Sample color",
   "Description (optional)": "Description (optional)",

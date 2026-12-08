@@ -1,20 +1,14 @@
-import { Loader2Icon } from 'lucide-react'
-import type React from 'react'
 import { cn } from '@/lib/utils'
 
-export const Spinner = (props: React.ComponentProps<'svg'>) => {
-  const { 'aria-label': ariaLabel, className, ...rest } = props
-
+/** The surrounding status or control supplies the localized loading text. */
+export function Spinner({ className }: { className?: string }) {
   return (
-    <Loader2Icon
-      aria-label={ariaLabel ?? 'Loading'}
+    <span
+      aria-hidden="true"
       className={cn(
-        'size-4 animate-spin motion-reduce:animate-none',
+        'inline-block size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin',
         className,
       )}
-      data-slot="spinner"
-      role="status"
-      {...rest}
     />
   )
 }

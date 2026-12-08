@@ -1,9 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
+import { ArrowLeft, ChevronDown, X } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { CreateLabelDialog } from '@/components/create-label-dialog'
 import { RepositorySettingsLink } from '@/components/repository-settings'
+import { Badge, BadgeDot } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import {
+  DialogClose,
+  DialogDescription,
+  DialogSurface,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import { Textarea } from '@/components/ui/textarea'
+import { Input } from '@/components/ui/input'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
@@ -68,7 +91,6 @@ export function IssueDetail({
   const defaultStatuses = useRepositoryStatuses()
   const location = useLocation()
   const [selector, setSelector] = useState<'labels' | 'assignees' | null>(null)
-  const selectorRef = useRef<HTMLDivElement>(null)
   const mounted = useRef(false)
   const [metadataDrafts, setMetadataDrafts] = useState({
     labels: new Map<string, boolean>(),
@@ -88,8 +110,9 @@ export function IssueDetail({
     original: CommentsPage['comments'][number]
   } | null>(null)
   const [deletingComment, setDeletingComment] = useState<number | null>(null)
-  const deleteCommentDialog = useRef<HTMLDialogElement>(null)
-  const discardDescriptionDialogRef = useRef<HTMLDialogElement>(null)
+  const cancelDeleteComment = useRef<HTMLButtonElement>(null)
+  const deleteCommentTrigger = useRef<HTMLButtonElement | null>(null)
+  const [confirmDescription, setConfirmDescription] = useState(false)
   const [confirmForceSave, setConfirmForceSave] = useState(false)
   const { detail, comments, options } = useIssueDetail(
     userId,
@@ -177,28 +200,6 @@ export function IssueDetail({
     sessionExpired,
     onSessionExpired,
   ])
-
-  useEffect(() => {
-    if (selector === null) return
-
-    /** Dismiss outside interactions while preserving clicks inside the card and its trigger. */
-    function closeSelector(event: PointerEvent) {
-      if (metadataSubmitting.current) return
-      if (
-        event.target instanceof Node &&
-        !(
-          event.target instanceof Element &&
-          event.target.closest('[data-notifications]')
-        ) &&
-        !selectorRef.current?.contains(event.target)
-      )
-        setSelector(null)
-    }
-
-    document.addEventListener('pointerdown', closeSelector, true)
-    return () =>
-      document.removeEventListener('pointerdown', closeSelector, true)
-  }, [selector])
 
   /** Show precise local dates while keeping the original GitHub timestamps in markup. */
   function date(value: string) {
@@ -513,7 +514,6 @@ export function IssueDetail({
         remove: true,
       })
       if (result) {
-        deleteCommentDialog.current?.close()
         setDeletingComment(null)
         if (mounted.current) notify.success('Comment deleted')
       }
@@ -524,18 +524,20 @@ export function IssueDetail({
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="max-w-6xl">
       {/* Issue navigation stays available during loading and failures */}
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b pb-4 text-xs text-muted-foreground">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-3 text-xs text-muted-foreground">
         <Link
           to={`${workspacePath}${location.search}`}
           state={{ userId, repositoryId: repository.id }}
-          className="rounded-sm py-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-7 items-center gap-1.5 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
-          ← {t('Back to issues')}
+          <ArrowLeft aria-hidden="true" className="size-3.5" />
+          {t('Back to issues')}
         </Link>
         <span className="min-w-0 truncate">
-          {repository.full_name} / #{number}
+          {repository.full_name}
+          {!issue && ` / #${number}`}
         </span>
       </header>
 
@@ -576,7 +578,7 @@ export function IssueDetail({
 
       {/* Main reading column and separate issue properties */}
       {issue && (
-        <div className="grid min-w-0 gap-10 xl:grid-cols-[minmax(0,1fr)_15rem]">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_13rem] xl:gap-8 xl:grid-cols-[minmax(0,1fr)_15rem]">
           <article className="min-w-0">
             {/* Issue identity, mapped status and freshness */}
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -600,7 +602,7 @@ export function IssueDetail({
                   void saveTitle()
               }}
             >
-              <textarea
+              <Textarea
                 aria-label={t('Title')}
                 aria-invalid={editingTitle && !draftTitle.trim()}
                 aria-describedby={
@@ -634,7 +636,7 @@ export function IssueDetail({
                     cancelTitle()
                   }
                 }}
-                className={`block min-h-[calc(1.375em_+_0.5rem)] min-w-0 flex-1 resize-none overflow-hidden rounded-sm border-0 bg-transparent px-0 py-1 text-xl leading-snug font-semibold tracking-tight outline-none [field-sizing:content] sm:text-2xl ${editingTitle ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring' : canWrite ? 'cursor-pointer hover:bg-muted/30' : ''}`}
+                className={`block min-h-[calc(1.375em_+_0.5rem)] min-w-0 flex-1 resize-none overflow-hidden rounded-sm border-0 bg-transparent px-0 py-1 text-xl leading-snug font-semibold tracking-tight outline-none focus-visible:ring-0 [field-sizing:content] sm:text-2xl ${editingTitle ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring' : canWrite ? 'cursor-pointer hover:bg-muted/30' : ''}`}
               />
 
               {/* Reserve action width in both modes so showing controls cannot rewrap the title */}
@@ -761,7 +763,7 @@ export function IssueDetail({
               )}
             </p>
             {mapped?.status === 'conflict' && (
-              <p className="mt-3 text-xs text-amber-300">
+              <p className="mt-3 text-xs text-warning">
                 {t(
                   'Status mapping needs attention. GitHub state and reason are shown in properties.',
                 )}
@@ -769,11 +771,9 @@ export function IssueDetail({
             )}
 
             {/* Description edits remain local until Save; refetches never replace the original baseline. */}
-            <section aria-label={t('Description')} className="mt-8 min-w-0">
+            <section aria-label={t('Description')} className="mt-6 min-w-0">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-xs font-medium text-muted-foreground">
-                  {t('Description')}
-                </h2>
+                <h2 className="text-sm font-semibold">{t('Description')}</h2>
                 {canWrite && description.draft === null && (
                   <Button
                     type="button"
@@ -863,31 +863,35 @@ export function IssueDetail({
                           )}
                         </p>
                       )}
-                      <details className="text-xs">
-                        <summary className="cursor-pointer">
+                      <Collapsible className="text-xs">
+                        <CollapsibleTrigger>
                           {t('Local Markdown (select to copy)')}
-                        </summary>
-                        <textarea
-                          readOnly
-                          aria-label={t('Local Markdown (select to copy)')}
-                          rows={6}
-                          value={description.draft.localDraft}
-                          className="mt-2 w-full rounded border bg-background p-2 font-mono"
-                        />
-                      </details>
-                      {description.draft.latestRemote !== null && (
-                        <details className="text-xs">
-                          <summary className="cursor-pointer">
-                            {t('Latest remote Markdown')}
-                          </summary>
-                          <textarea
+                        </CollapsibleTrigger>
+                        <CollapsiblePanel>
+                          <Textarea
                             readOnly
-                            aria-label={t('Latest remote Markdown')}
-                            rows={8}
-                            value={description.draft.latestRemote}
-                            className="mt-2 w-full rounded border bg-background p-2 font-mono"
+                            aria-label={t('Local Markdown (select to copy)')}
+                            rows={6}
+                            value={description.draft.localDraft}
+                            className="mt-2 py-2 font-mono"
                           />
-                        </details>
+                        </CollapsiblePanel>
+                      </Collapsible>
+                      {description.draft.latestRemote !== null && (
+                        <Collapsible className="text-xs">
+                          <CollapsibleTrigger>
+                            {t('Latest remote Markdown')}
+                          </CollapsibleTrigger>
+                          <CollapsiblePanel>
+                            <Textarea
+                              readOnly
+                              aria-label={t('Latest remote Markdown')}
+                              rows={8}
+                              value={description.draft.latestRemote}
+                              className="mt-2 py-2 font-mono"
+                            />
+                          </CollapsiblePanel>
+                        </Collapsible>
                       )}
                     </FeedbackAlert>
                   )}
@@ -902,7 +906,7 @@ export function IssueDetail({
                       onClick={() => {
                         if (description.dirty) {
                           setConfirmForceSave(false)
-                          discardDescriptionDialogRef.current?.showModal()
+                          setConfirmDescription(true)
                         } else void description.close()
                       }}
                     >
@@ -928,7 +932,8 @@ export function IssueDetail({
                     {description.draft.latestRemote !== null && (
                       <Button
                         type="button"
-                        className="h-7 bg-destructive text-xs text-white hover:bg-destructive/90"
+                        variant="destructive"
+                        size="sm"
                         disabled={
                           !canWrite ||
                           description.draft.saving ||
@@ -938,7 +943,7 @@ export function IssueDetail({
                         }
                         onClick={() => {
                           setConfirmForceSave(true)
-                          discardDescriptionDialogRef.current?.showModal()
+                          setConfirmDescription(true)
                         }}
                       >
                         {t('Force Save')}
@@ -946,16 +951,15 @@ export function IssueDetail({
                     )}
                   </div>
 
-                  {/* One modal confirms either overwrite or discard; Escape preserves the draft. */}
-                  <dialog
-                    ref={discardDescriptionDialogRef}
-                    role="alertdialog"
-                    aria-labelledby="discard-description-title"
-                    aria-describedby="discard-description-message"
-                    className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-md rounded-xl border bg-card p-6 text-card-foreground shadow-2xl backdrop:bg-black/60"
+                  {/* Escape and Keep editing both preserve this draft. */}
+                  <DialogSurface
+                    alert
+                    open={confirmDescription}
+                    onDismiss={() => setConfirmDescription(false)}
+                    className="max-w-md p-5 sm:p-6"
                   >
-                    <h3
-                      id="discard-description-title"
+                    <DialogTitle
+                      render={<h3 />}
                       className="text-lg font-semibold"
                     >
                       {t(
@@ -963,35 +967,23 @@ export function IssueDetail({
                           ? 'Force save description?'
                           : 'Discard local description changes?',
                       )}
-                    </h3>
-                    <p
-                      id="discard-description-message"
-                      className="mt-3 text-sm text-muted-foreground"
-                    >
+                    </DialogTitle>
+                    <DialogDescription className="mt-3 text-sm text-muted-foreground">
                       {t(
                         confirmForceSave
                           ? 'This replaces the displayed remote description with your local draft. If the next check finds another remote change, saving will stop.'
                           : 'Unsaved description changes will be lost.',
                       )}
-                    </p>
-
-                    {/* Focus the non-destructive action before allowing explicit disposal. */}
-                    <div className="mt-6 flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        autoFocus
-                        onClick={() =>
-                          discardDescriptionDialogRef.current?.close()
-                        }
-                      >
+                    </DialogDescription>
+                    <div className="dialog-footer mt-5">
+                      <DialogClose render={<Button variant="outline" />}>
                         {t('Keep editing')}
-                      </Button>
+                      </DialogClose>
                       <Button
                         type="button"
-                        className="bg-destructive text-white hover:bg-destructive/90"
+                        variant="destructive"
                         onClick={() => {
-                          discardDescriptionDialogRef.current?.close()
+                          setConfirmDescription(false)
                           if (confirmForceSave) void description.save(true)
                           else void description.close()
                         }}
@@ -999,7 +991,7 @@ export function IssueDetail({
                         {t(confirmForceSave ? 'Force Save' : 'Discard changes')}
                       </Button>
                     </div>
-                  </dialog>
+                  </DialogSurface>
                 </div>
               ) : issue.body?.trim() ? (
                 <IssueMarkdown
@@ -1018,7 +1010,7 @@ export function IssueDetail({
             {/* Comments have their own loading, error, empty and pagination states */}
             <section
               aria-labelledby="activity-heading"
-              className="mt-12 border-t pt-6"
+              className="mt-8 border-t pt-5"
             >
               <h2 id="activity-heading" className="text-sm font-semibold">
                 {t('Activity')}
@@ -1032,7 +1024,7 @@ export function IssueDetail({
               {/* Markdown composer submits once and retains failed drafts */}
               {canWrite && (
                 <form
-                  className="mt-7 space-y-3"
+                  className="mt-4 space-y-3"
                   aria-busy={commentWrite.isPending}
                   onSubmit={(event) => {
                     event.preventDefault()
@@ -1171,11 +1163,15 @@ export function IssueDetail({
                   {t('No comments yet.')}
                 </p>
               )}
-              <ol className="mt-6 space-y-4">
+              <ol
+                className={
+                  activity.length ? 'mt-4 divide-y border-y' : undefined
+                }
+              >
                 {activity.map((comment) => (
                   <li
                     key={comment.id}
-                    className="relative min-w-0 rounded-lg border bg-card/60 p-4 sm:p-5"
+                    className="relative min-w-0 py-3"
                     id={`issuecomment-${comment.id}`}
                   >
                     {/* Comment author and timestamps */}
@@ -1189,13 +1185,17 @@ export function IssueDetail({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-2 font-medium text-foreground"
                         >
-                          <img
-                            src={`https://avatars.githubusercontent.com/u/${comment.author.id}?s=48`}
-                            alt=""
-                            className="size-6 rounded-full"
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                          />
+                          <Avatar className="size-6">
+                            <AvatarImage
+                              src={`https://avatars.githubusercontent.com/u/${comment.author.id}?s=48`}
+                              alt=""
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                            />
+                            <AvatarFallback aria-hidden="true">
+                              {comment.author.login.slice(0, 1).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
                           {comment.author.login}
                         </a>
                       ) : (
@@ -1225,7 +1225,7 @@ export function IssueDetail({
                     {canWrite &&
                       String(comment.author?.id) === userId &&
                       editingComment?.id !== comment.id && (
-                        <div className="absolute top-4 right-4 flex gap-1 sm:top-5 sm:right-5">
+                        <div className="absolute top-3 right-0 flex gap-1">
                           <Button
                             type="button"
                             variant="outline"
@@ -1268,10 +1268,10 @@ export function IssueDetail({
                             disabled={
                               !!editingComment || commentChange.isPending
                             }
-                            onClick={() => {
+                            onClick={(event) => {
+                              deleteCommentTrigger.current = event.currentTarget
                               commentChange.reset()
                               setDeletingComment(comment.id)
-                              deleteCommentDialog.current?.showModal()
                             }}
                           >
                             <svg
@@ -1422,10 +1422,10 @@ export function IssueDetail({
           {/* Issue properties retain separate status and ordinary metadata controls */}
           <aside
             aria-label={t('Properties')}
-            className="min-w-0 border-t pt-6 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6"
+            className="min-w-0 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4 xl:pl-6"
           >
-            <h2 className="mb-5 text-xs font-semibold">{t('Properties')}</h2>
-            <dl className="space-y-5 text-xs">
+            <h2 className="mb-4 text-sm font-semibold">{t('Properties')}</h2>
+            <dl className="space-y-4 text-xs">
               {/* The current status directly opens its available transitions */}
               <div>
                 <dt className="mb-2 text-muted-foreground">{t('Status')}</dt>
@@ -1511,7 +1511,7 @@ export function IssueDetail({
                     >
                       <label className="block">
                         {t('Original issue number')}
-                        <input
+                        <Input
                           autoFocus
                           required
                           inputMode="numeric"
@@ -1527,7 +1527,7 @@ export function IssueDetail({
                           onChange={(event) =>
                             setDuplicateNumber(event.target.value)
                           }
-                          className="mt-2 w-full rounded-md border bg-background px-2 py-2"
+                          className="mt-2 w-full"
                         />
                       </label>
                       {duplicateError && (
@@ -1590,222 +1590,189 @@ export function IssueDetail({
               </div>
               {/* Searchable multi-selection for repository users and ordinary labels */}
               {(['assignees', 'labels'] as const).map((kind) => (
-                <div
-                  key={kind}
-                  ref={selector === kind ? selectorRef : null}
-                  className="relative"
-                >
+                <div key={kind} className="relative">
                   <dt className="mb-2 text-muted-foreground">
                     {t(kind === 'labels' ? 'Labels' : 'Assignees')}
                   </dt>
                   <dd>
-                    <button
-                      type="button"
-                      aria-label={t(
-                        kind === 'labels'
-                          ? 'Manage labels'
-                          : 'Manage assignees',
-                      )}
-                      aria-expanded={selector === kind}
-                      aria-controls={`${kind}-selector`}
-                      disabled={
-                        !canWrite ||
-                        editingTitle ||
-                        savingMetadata ||
-                        write.isPending ||
-                        commentWrite.isPending
-                      }
-                      onClick={() => {
-                        if (!metadataSubmitting.current) {
-                          setSelector(selector === kind ? null : kind)
-                          setSearch('')
+                    <Popover
+                      open={selector === kind}
+                      onOpenChange={(open, details) => {
+                        const target = details.event.target
+                        if (
+                          metadataSubmitting.current ||
+                          labelToCreate !== null ||
+                          (target instanceof Element &&
+                            target.closest('[data-notifications]'))
+                        ) {
+                          details.cancel()
+                          return
                         }
-                      }}
-                      className={`-ml-1 flex min-h-8 w-full items-center rounded-md border p-1 text-left enabled:hover:border-border enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 ${
-                        (
-                          kind === 'labels'
-                            ? mapped?.labels.length
-                            : issue.assignees.length
+                        if (open) setSearch('')
+                        setSelector((current) =>
+                          open ? kind : current === kind ? null : current,
                         )
-                          ? 'border-transparent'
-                          : 'border-border'
-                      }`}
+                      }}
                     >
-                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                        {kind === 'labels' ? (
-                          mapped?.labels.length ? (
-                            mapped.labels.map((label) => (
-                              <span
-                                key={label.id ?? label.name}
-                                className="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-1"
-                              >
-                                <span
-                                  className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-                                  style={
-                                    label.color
-                                      ? { backgroundColor: `#${label.color}` }
-                                      : undefined
-                                  }
-                                />
-                                <span className="break-all">{label.name}</span>
-                              </span>
-                            ))
-                          ) : (
-                            <span className="px-1">{t('No labels')}</span>
-                          )
-                        ) : issue.assignees.length ? (
-                          issue.assignees.map((user) => (
-                            <span
-                              key={user.id}
-                              className="flex items-center gap-2 break-all"
-                            >
-                              <img
-                                src={`https://avatars.githubusercontent.com/u/${user.id}?s=48`}
-                                alt=""
-                                className="size-5 rounded-full"
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                              />
-                              {user.login}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="px-1">{t('Unassigned')}</span>
-                        )}
-                      </span>
-                    </button>
-
-                    {/* Choices remain local until saved; ordinary dismissal preserves both cards' drafts */}
-                    {selector === kind && (
-                      <fieldset
-                        id={`${kind}-selector`}
+                      <PopoverTrigger
+                        render={<Button variant="ghost" />}
                         aria-label={t(
                           kind === 'labels'
                             ? 'Manage labels'
                             : 'Manage assignees',
                         )}
                         disabled={
+                          !canWrite ||
+                          editingTitle ||
                           savingMetadata ||
                           write.isPending ||
                           commentWrite.isPending
                         }
-                        aria-busy={savingMetadata}
-                        onKeyDown={(event) => {
-                          if (
-                            event.key === 'Escape' &&
-                            !metadataSubmitting.current
+                        className={`h-auto min-h-8 w-full justify-start gap-1.5 whitespace-normal px-2 py-1 text-left enabled:hover:border-border enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-accent disabled:opacity-60 ${
+                          (
+                            kind === 'labels'
+                              ? mapped?.labels.length
+                              : issue.assignees.length
                           )
-                            setSelector(null)
-                        }}
-                        className="absolute right-0 z-20 mt-2 w-72 min-w-0 max-w-[85vw] rounded-lg border bg-card p-3 shadow-xl"
+                            ? 'border-transparent'
+                            : 'border-border'
+                        }`}
                       >
-                        <div className="mb-3 flex items-center gap-2">
-                          <input
-                            autoFocus
-                            aria-label={t(
-                              kind === 'labels'
-                                ? 'Search labels'
-                                : 'Search assignees',
-                            )}
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder={t(
-                              kind === 'labels'
-                                ? 'Search labels'
-                                : 'Search assignees',
-                            )}
-                            className="min-w-0 flex-1 rounded-md border bg-background px-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setSelector(null)}
-                            aria-label={t('Close selector')}
-                            className="rounded px-2 py-2 hover:bg-accent"
-                          >
-                            ×
-                          </button>
-                        </div>
-                        {options.error &&
-                          !hasIssueStatus(options.error, 401) && (
-                            <FeedbackAlert
-                              title={t('Could not load issue options')}
-                              className="my-2"
-                              description={feedbackMessage(options.error)}
-                            >
-                              <Button
-                                variant="outline"
-                                className="h-7 text-xs"
-                                disabled={options.isFetching}
-                                onClick={() => void options.refetch()}
-                              >
-                                {t('Retry')}
-                              </Button>
-                            </FeedbackAlert>
-                          )}
-                        <div className="max-h-56 overflow-y-auto">
-                          {kind === 'labels'
-                            ? matchingLabels?.map((label) => (
-                                <label
-                                  key={label.id}
-                                  className="flex cursor-pointer items-center gap-2 rounded p-2 hover:bg-accent"
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                          {kind === 'labels' ? (
+                            mapped?.labels.length ? (
+                              mapped.labels.map((label) => (
+                                <Badge
+                                  key={label.id ?? label.name}
+                                  className="max-w-full whitespace-normal py-0.5"
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={
-                                      metadataDrafts.labels.get(label.name) ??
-                                      !!mapped?.labels.some(
-                                        (item) =>
-                                          item.id === label.id ||
-                                          item.name.toLowerCase() ===
-                                            label.name.toLowerCase(),
-                                      )
-                                    }
-                                    disabled={
-                                      !canWrite ||
-                                      editingTitle ||
-                                      write.isPending ||
-                                      commentWrite.isPending ||
-                                      detail.isFetching ||
-                                      !!options.error
-                                    }
-                                    onChange={(event) =>
-                                      changeMetadata(
-                                        'labels',
-                                        label.name,
-                                        event.target.checked,
-                                      )
+                                  <BadgeDot
+                                    className="text-muted-foreground"
+                                    style={
+                                      label.color
+                                        ? { color: `#${label.color}` }
+                                        : undefined
                                     }
                                   />
-                                  <span
-                                    className="size-2 shrink-0 rounded-full"
-                                    style={{
-                                      backgroundColor: `#${label.color}`,
-                                    }}
-                                  />
-                                  <span className="break-all">
+                                  <span className="min-w-0 break-all">
                                     {label.name}
                                   </span>
-                                </label>
+                                </Badge>
                               ))
-                            : assigneeOptions
-                                .filter((user) =>
-                                  user.login
-                                    .toLowerCase()
-                                    .includes(search.toLowerCase()),
-                                )
-                                .map((user) => (
+                            ) : (
+                              <span className="px-1">{t('No labels')}</span>
+                            )
+                          ) : issue.assignees.length ? (
+                            issue.assignees.map((user) => (
+                              <span
+                                key={user.id}
+                                className="flex items-center gap-2 break-all"
+                              >
+                                <Avatar className="size-5">
+                                  <AvatarImage
+                                    src={`https://avatars.githubusercontent.com/u/${user.id}?s=48`}
+                                    alt=""
+                                    loading="lazy"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                  <AvatarFallback aria-hidden="true">
+                                    {user.login.slice(0, 1).toUpperCase()}
+                                  </AvatarFallback>
+                                </Avatar>
+                                {user.login}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="px-1">{t('Unassigned')}</span>
+                          )}
+                        </span>
+                        {canWrite && (
+                          <ChevronDown
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        )}
+                      </PopoverTrigger>
+                      {/* Choices stay local until explicitly saved. */}
+                      <PopoverContent
+                        aria-label={t(
+                          kind === 'labels'
+                            ? 'Manage labels'
+                            : 'Manage assignees',
+                        )}
+                        className="w-72 max-w-[calc(100vw-2rem)] p-2"
+                      >
+                        <fieldset
+                          aria-label={t(
+                            kind === 'labels'
+                              ? 'Manage labels'
+                              : 'Manage assignees',
+                          )}
+                          disabled={
+                            savingMetadata ||
+                            write.isPending ||
+                            commentWrite.isPending
+                          }
+                          aria-busy={savingMetadata}
+                        >
+                          <div className="mb-1.5 flex items-center gap-1.5">
+                            <Input
+                              aria-label={t(
+                                kind === 'labels'
+                                  ? 'Search labels'
+                                  : 'Search assignees',
+                              )}
+                              value={search}
+                              onChange={(event) =>
+                                setSearch(event.target.value)
+                              }
+                              placeholder={t(
+                                kind === 'labels'
+                                  ? 'Search labels'
+                                  : 'Search assignees',
+                              )}
+                              className="min-w-0 flex-1 text-xs"
+                            />
+                            <PopoverClose
+                              render={<Button variant="ghost" size="icon" />}
+                              aria-label={t('Close selector')}
+                            >
+                              <X aria-hidden="true" />
+                            </PopoverClose>
+                          </div>
+                          {options.error &&
+                            !hasIssueStatus(options.error, 401) && (
+                              <FeedbackAlert
+                                title={t('Could not load issue options')}
+                                className="my-2"
+                                description={feedbackMessage(options.error)}
+                              >
+                                <Button
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  disabled={options.isFetching}
+                                  onClick={() => void options.refetch()}
+                                >
+                                  {t('Retry')}
+                                </Button>
+                              </FeedbackAlert>
+                            )}
+                          <div className="max-h-56 overflow-y-auto">
+                            {kind === 'labels'
+                              ? matchingLabels?.map((label) => (
                                   <label
-                                    key={user.id}
-                                    className="flex cursor-pointer items-center gap-2 rounded p-2 hover:bg-accent"
+                                    key={label.id}
+                                    className="menu-option cursor-pointer text-xs hover:bg-accent focus-within:bg-accent"
                                   >
-                                    <input
-                                      type="checkbox"
+                                    <Checkbox
+                                      aria-label={label.name}
                                       checked={
-                                        metadataDrafts.assignees.get(
-                                          user.login,
-                                        ) ??
-                                        issue.assignees.some(
-                                          (item) => item.id === user.id,
+                                        metadataDrafts.labels.get(label.name) ??
+                                        !!mapped?.labels.some(
+                                          (item) =>
+                                            item.id === label.id ||
+                                            item.name.toLowerCase() ===
+                                              label.name.toLowerCase(),
                                         )
                                       }
                                       disabled={
@@ -1816,128 +1783,181 @@ export function IssueDetail({
                                         detail.isFetching ||
                                         !!options.error
                                       }
-                                      onChange={(event) =>
+                                      onCheckedChange={(checked) =>
                                         changeMetadata(
-                                          'assignees',
-                                          user.login,
-                                          event.target.checked,
+                                          'labels',
+                                          label.name,
+                                          checked,
                                         )
                                       }
                                     />
-                                    <img
-                                      src={`https://avatars.githubusercontent.com/u/${user.id}?s=48`}
-                                      alt=""
-                                      className="size-5 rounded-full"
-                                      loading="lazy"
-                                      referrerPolicy="no-referrer"
+                                    <span
+                                      className="size-2 shrink-0 rounded-full"
+                                      style={{
+                                        backgroundColor: `#${label.color}`,
+                                      }}
                                     />
                                     <span className="break-all">
-                                      {user.login}
+                                      {label.name}
                                     </span>
                                   </label>
-                                ))}
-                          {options.isSuccess &&
-                            !options.isFetching &&
-                            !(kind === 'labels'
-                              ? matchingLabels?.length || canOfferLabelCreate
-                              : assigneeOptions.some((user) =>
-                                  user.login
-                                    .toLowerCase()
-                                    .includes(search.toLowerCase()),
-                                )) && (
-                              <p className="py-3 text-muted-foreground">
-                                {t(
-                                  kind === 'labels'
-                                    ? 'No matching repository labels.'
-                                    : 'No matching assignable users.',
-                                )}
-                              </p>
+                                ))
+                              : assigneeOptions
+                                  .filter((user) =>
+                                    user.login
+                                      .toLowerCase()
+                                      .includes(search.toLowerCase()),
+                                  )
+                                  .map((user) => (
+                                    <label
+                                      key={user.id}
+                                      className="menu-option cursor-pointer text-xs hover:bg-accent focus-within:bg-accent"
+                                    >
+                                      <Checkbox
+                                        aria-label={user.login}
+                                        checked={
+                                          metadataDrafts.assignees.get(
+                                            user.login,
+                                          ) ??
+                                          issue.assignees.some(
+                                            (item) => item.id === user.id,
+                                          )
+                                        }
+                                        disabled={
+                                          !canWrite ||
+                                          editingTitle ||
+                                          write.isPending ||
+                                          commentWrite.isPending ||
+                                          detail.isFetching ||
+                                          !!options.error
+                                        }
+                                        onCheckedChange={(checked) =>
+                                          changeMetadata(
+                                            'assignees',
+                                            user.login,
+                                            checked,
+                                          )
+                                        }
+                                      />
+                                      <Avatar className="size-5">
+                                        <AvatarImage
+                                          src={`https://avatars.githubusercontent.com/u/${user.id}?s=48`}
+                                          alt=""
+                                          loading="lazy"
+                                          referrerPolicy="no-referrer"
+                                        />
+                                        <AvatarFallback aria-hidden="true">
+                                          {user.login.slice(0, 1).toUpperCase()}
+                                        </AvatarFallback>
+                                      </Avatar>
+                                      <span className="break-all">
+                                        {user.login}
+                                      </span>
+                                    </label>
+                                  ))}
+                            {options.isSuccess &&
+                              !options.isFetching &&
+                              !(kind === 'labels'
+                                ? matchingLabels?.length || canOfferLabelCreate
+                                : assigneeOptions.some((user) =>
+                                    user.login
+                                      .toLowerCase()
+                                      .includes(search.toLowerCase()),
+                                  )) && (
+                                <p className="py-3 text-muted-foreground">
+                                  {t(
+                                    kind === 'labels'
+                                      ? 'No matching repository labels.'
+                                      : 'No matching assignable users.',
+                                  )}
+                                </p>
+                              )}
+
+                            {kind === 'labels' && canOfferLabelCreate && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={
+                                  !canWrite || editingTitle || detail.isFetching
+                                }
+                                className="h-auto w-full justify-start whitespace-normal break-all px-2 py-2 text-left"
+                                onClick={() => setLabelToCreate(proposedName)}
+                              >
+                                {t('Create "{{name}}"', { name: proposedName })}
+                              </Button>
                             )}
 
-                          {kind === 'labels' && canOfferLabelCreate && (
+                            {/* Loading stays below the available options without blocking selection */}
+                            {options.isFetching && (
+                              <div role="status">
+                                <div className="flex items-center gap-2 p-2">
+                                  <Skeleton className="size-3.5 shrink-0 rounded-sm" />
+                                  <Skeleton
+                                    className={
+                                      kind === 'labels'
+                                        ? 'size-2 shrink-0 rounded-full'
+                                        : 'size-5 shrink-0 rounded-full'
+                                    }
+                                  />
+                                  <Skeleton className="h-3 w-24" />
+                                </div>
+                                <span className="sr-only">{t('Loading…')}</span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Only Save writes changes; Cancel explicitly discards the current card's draft */}
+                          <div className="dialog-footer mt-2 pt-2">
                             <Button
                               type="button"
                               variant="outline"
-                              disabled={
-                                !canWrite || editingTitle || detail.isFetching
-                              }
-                              className="h-auto w-full justify-start whitespace-normal break-all px-2 py-2 text-left"
-                              onClick={() => setLabelToCreate(proposedName)}
+                              className="h-8 text-xs"
+                              onClick={() => cancelMetadata(kind)}
                             >
-                              {t('Create "{{name}}"', { name: proposedName })}
+                              {t('Cancel')}
                             </Button>
+                            <Button
+                              type="button"
+                              className="h-8 text-xs"
+                              disabled={
+                                !canWrite ||
+                                editingTitle ||
+                                detail.isFetching ||
+                                metadataChanges[kind].length === 0
+                              }
+                              onClick={() => void saveMetadata(kind)}
+                            >
+                              {t(savingMetadata ? 'Saving…' : 'Save')}
+                            </Button>
+                          </div>
+                          {/* Cover the entire card during saving while retaining its opaque background */}
+                          {savingMetadata && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 z-10 cursor-wait rounded-lg bg-background/60"
+                            />
                           )}
-
-                          {/* Loading stays below the available options without blocking selection */}
-                          {options.isFetching && (
-                            <div role="status">
-                              <div className="flex items-center gap-2 p-2">
-                                <Skeleton className="size-3.5 shrink-0 rounded-sm" />
-                                <Skeleton
-                                  className={
-                                    kind === 'labels'
-                                      ? 'size-2 shrink-0 rounded-full'
-                                      : 'size-5 shrink-0 rounded-full'
-                                  }
-                                />
-                                <Skeleton className="h-3 w-24" />
-                              </div>
-                              <span className="sr-only">{t('Loading…')}</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Only Save writes changes; Cancel explicitly discards the current card's draft */}
-                        <div className="mt-3 flex justify-end gap-2 border-t pt-3">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="h-8 text-xs"
-                            onClick={() => cancelMetadata(kind)}
-                          >
-                            {t('Cancel')}
-                          </Button>
-                          <Button
-                            type="button"
-                            className="h-8 text-xs"
-                            disabled={
-                              !canWrite ||
-                              editingTitle ||
-                              detail.isFetching ||
-                              metadataChanges[kind].length === 0
-                            }
-                            onClick={() => void saveMetadata(kind)}
-                          >
-                            {t(savingMetadata ? 'Saving…' : 'Save')}
-                          </Button>
-                        </div>
-                        {/* Cover the entire card during saving while retaining its opaque background */}
-                        {savingMetadata && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 z-10 cursor-wait rounded-lg bg-background/60"
-                          />
-                        )}
-                      </fieldset>
-                    )}
-                    {kind === 'labels' && labelToCreate !== null && (
-                      <CreateLabelDialog
-                        userId={userId}
-                        repositoryId={config.repositoryId}
-                        initialName={labelToCreate}
-                        assignToIssue
-                        isProtectedName={isMappedLabel}
-                        onCreated={addCreatedLabel}
-                        onReload={async () =>
-                          (await options.refetch({ throwOnError: true })).data
-                            ?.labels ?? []
-                        }
-                        onClose={(existingName) => {
-                          if (existingName) setSearch(existingName)
-                          setLabelToCreate(null)
-                        }}
-                      />
-                    )}
+                        </fieldset>
+                      </PopoverContent>
+                      {kind === 'labels' && labelToCreate !== null && (
+                        <CreateLabelDialog
+                          userId={userId}
+                          repositoryId={config.repositoryId}
+                          initialName={labelToCreate}
+                          assignToIssue
+                          isProtectedName={isMappedLabel}
+                          onCreated={addCreatedLabel}
+                          onReload={async () =>
+                            (await options.refetch({ throwOnError: true })).data
+                              ?.labels ?? []
+                          }
+                          onClose={(existingName) => {
+                            if (existingName) setSearch(existingName)
+                            setLabelToCreate(null)
+                          }}
+                        />
+                      )}
+                    </Popover>
                   </dd>
                 </div>
               ))}
@@ -1957,13 +1977,17 @@ export function IssueDetail({
                             aria-label={issue.author.login}
                             className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
                           >
-                            <img
-                              src={`https://avatars.githubusercontent.com/u/${issue.author.id}?s=64`}
-                              alt=""
-                              className="size-6 rounded-full"
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                            />
+                            <Avatar className="size-6">
+                              <AvatarImage
+                                src={`https://avatars.githubusercontent.com/u/${issue.author.id}?s=64`}
+                                alt=""
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                              />
+                              <AvatarFallback aria-hidden="true">
+                                {issue.author.login.slice(0, 1).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
                           </a>
                         </TooltipTrigger>
                         <TooltipContent side="bottom">
@@ -2016,29 +2040,28 @@ export function IssueDetail({
       )}
 
       {/* Confirm a permanent GitHub deletion before issuing any DELETE request. */}
-      <dialog
-        ref={deleteCommentDialog}
-        role="alertdialog"
-        aria-labelledby="delete-comment-title"
-        aria-describedby="delete-comment-message"
-        onCancel={(event) => {
-          if (commentChange.isPending) event.preventDefault()
+      <DialogSurface
+        alert
+        open={deletingComment !== null}
+        initialFocus={cancelDeleteComment}
+        finalFocus={deleteCommentTrigger}
+        onDismiss={() => {
+          if (commentChange.isPending) return
+          setDeletingComment(null)
+          commentChange.reset()
         }}
-        className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-md rounded-xl border bg-card p-6 text-card-foreground shadow-2xl backdrop:bg-black/60"
+        className="max-w-md p-5 sm:p-6"
       >
-        <h2 id="delete-comment-title" className="font-semibold">
+        <DialogTitle className="font-semibold">
           {t('Delete comment')}
-        </h2>
-        <p
-          id="delete-comment-message"
-          className="mt-3 text-sm text-muted-foreground"
-        >
+        </DialogTitle>
+        <DialogDescription className="mt-3 text-sm text-muted-foreground">
           {t(
             'Permanently delete this comment from GitHub? This cannot be undone.',
           )}
-        </p>
+        </DialogDescription>
         {/* Pending prevents duplicate confirmation; failures retain both the comment and dialog. */}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="dialog-footer mt-5">
           {commentChange.error && (
             <Button
               type="button"
@@ -2052,27 +2075,22 @@ export function IssueDetail({
               {t('Refresh comments')}
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
+          <DialogClose
+            render={<Button ref={cancelDeleteComment} variant="outline" />}
             disabled={commentChange.isPending}
-            onClick={() => {
-              deleteCommentDialog.current?.close()
-              setDeletingComment(null)
-              commentChange.reset()
-            }}
           >
             {t('Cancel')}
-          </Button>
+          </DialogClose>
           <Button
             type="button"
+            variant="destructive"
             disabled={!canWrite || commentChange.isPending}
             onClick={() => void confirmCommentDelete()}
           >
             {t(commentChange.isPending ? 'Deleting…' : 'Delete comment')}
           </Button>
         </div>
-      </dialog>
+      </DialogSurface>
     </div>
   )
 }

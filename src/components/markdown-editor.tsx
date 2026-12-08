@@ -1,6 +1,16 @@
+import { Button } from '@/components/ui/button'
+import { Toggle } from '@/components/ui/toggle'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   CommandManager,
   Extension,
@@ -444,11 +454,13 @@ function MarkdownEditorContent({
     editor.commands.focus()
   }
 
-  /** Check only visible menu actions and keep their portals inside the native issue dialog. */
+  /** Check only visible menu actions and keep their portals inside the issue dialog. */
   function openMenu(menu: 'paragraph' | 'table', open: boolean) {
     setActiveMenu(open ? menu : null)
     if (open && editor)
-      setMenuContainer(editor.view.dom.closest('dialog') ?? undefined)
+      setMenuContainer(
+        editor.view.dom.closest('[data-slot="dialog-popup"]') ?? undefined,
+      )
   }
 
   const tableActions = [
@@ -552,25 +564,24 @@ function MarkdownEditorContent({
 
   return (
     <div
-      className={`markdown-editor min-w-0 rounded-md border bg-background ${disabled ? 'opacity-60' : ''}`}
+      className={`markdown-editor min-w-0 rounded-lg border bg-background ${disabled ? 'opacity-60' : ''}`}
     >
       {/* Representation controls never write a normalized version back to the parent. */}
       <div
         role="group"
         aria-label={t('Editor mode')}
-        className="flex gap-1 border-b p-1"
+        className="flex flex-wrap gap-1 border-b bg-card px-2 py-1.5"
       >
         {(['rich', 'source'] as const).map((item) => (
-          <button
+          <Toggle
             key={item}
-            type="button"
-            aria-pressed={mode === item}
+            pressed={mode === item}
             disabled={disabled}
-            onClick={() => switchMode(item)}
-            className={`editor-control px-3 ${mode === item ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+            onPressedChange={() => switchMode(item)}
+            className="px-2.5"
           >
             {t(item === 'rich' ? 'Rich text' : 'Markdown source')}
-          </button>
+          </Toggle>
         ))}
       </div>
 
@@ -579,7 +590,7 @@ function MarkdownEditorContent({
         <div
           role="group"
           aria-label={t('Formatting')}
-          className="flex flex-wrap items-center gap-0.5 border-b p-1"
+          className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1"
         >
           <Select
             disabled={locked}
@@ -598,7 +609,7 @@ function MarkdownEditorContent({
           >
             <SelectTrigger
               aria-label={t('Heading')}
-              className="editor-control w-28 border-transparent bg-transparent py-0 shadow-none hover:bg-muted"
+              className="editor-control mr-1 min-h-7 w-28 border-transparent bg-transparent py-0 hover:bg-accent"
             >
               <SelectValue />
             </SelectTrigger>
@@ -641,30 +652,29 @@ function MarkdownEditorContent({
             </SelectContent>
           </Select>
           {tools.map((tool) => (
-            <button
+            <Toggle
               key={tool.label}
-              type="button"
               className="editor-control min-w-7"
               title={t(tool.label)}
               aria-label={t(tool.label)}
-              aria-pressed={tool.active}
+              pressed={tool.active}
               disabled={locked}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={tool.run}
+              onPressedChange={tool.run}
             >
               {tool.text}
-            </button>
+            </Toggle>
           ))}
 
           {/* Table actions appear only for a selection inside a table; unsafe edits stay disabled. */}
           {editor.isActive('table') ? (
-            <DropdownMenu.Root
+            <DropdownMenu
               modal={false}
               onOpenChange={(open) => openMenu('table', open)}
             >
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
                   disabled={locked}
                   aria-label={t('Table')}
                   className="editor-control inline-flex items-center gap-1.5 px-2 text-foreground"
@@ -690,52 +700,50 @@ function MarkdownEditorContent({
                   >
                     <path d="m6 9 6 6 6-6" />
                   </svg>
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal container={menuContainer}>
-                <DropdownMenu.Content
-                  align="start"
-                  sideOffset={6}
-                  className="z-50 min-w-44 rounded-lg border bg-card p-1 text-card-foreground shadow-xl outline-none"
-                  onCloseAutoFocus={(event) => {
-                    event.preventDefault()
-                    editor.commands.focus()
-                  }}
-                >
-                  {tableActions.map((action) => (
-                    <Fragment key={action.label}>
-                      {action.label === 'Delete table' && (
-                        <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                      )}
-                      <DropdownMenu.Item
-                        disabled={
-                          locked ||
-                          (activeMenu === 'table' &&
-                            !previewEdit(action.command))
-                        }
-                        onSelect={() => applyEdit(action.command)}
-                        className={`flex cursor-default select-none items-center gap-2 rounded-md px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40 ${action.label === 'Delete table' ? 'text-destructive' : ''}`}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                container={menuContainer}
+                align="start"
+                sideOffset={6}
+                className="min-w-44"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault()
+                  editor.commands.focus()
+                }}
+              >
+                {tableActions.map((action) => (
+                  <Fragment key={action.label}>
+                    {action.label === 'Delete table' && (
+                      <DropdownMenuSeparator />
+                    )}
+                    <DropdownMenuItem
+                      disabled={
+                        locked ||
+                        (activeMenu === 'table' && !previewEdit(action.command))
+                      }
+                      onSelect={() => applyEdit(action.command)}
+                      className={`text-xs ${action.label === 'Delete table' ? 'text-destructive' : ''}`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className="size-4 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
                       >
-                        <svg
-                          aria-hidden="true"
-                          className="size-4 shrink-0"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                        >
-                          <path d={action.icon} />
-                        </svg>
-                        {t(action.label)}
-                      </DropdownMenu.Item>
-                    </Fragment>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+                        <path d={action.icon} />
+                      </svg>
+                      {t(action.label)}
+                    </DropdownMenuItem>
+                  </Fragment>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               className="editor-control inline-flex items-center gap-1.5 px-2"
               disabled={
                 !previewEdit((chain) =>
@@ -760,12 +768,12 @@ function MarkdownEditorContent({
                 <path d="M4 4h16v16H4z M4 10h16 M10 4v16" />
               </svg>
               {t('Insert table')}
-            </button>
+            </Button>
           )}
 
           {/* Code language remains editable without submitting the surrounding composer. */}
           {editor.isActive('codeBlock') && (
-            <input
+            <Input
               aria-label={t('Code language')}
               placeholder={t('Code language')}
               value={String(editor.getAttributes('codeBlock').language ?? '')}
@@ -785,7 +793,7 @@ function MarkdownEditorContent({
                     })
                     .run()
               }}
-              className="editor-control w-24 border bg-background px-2"
+              className="editor-control w-24"
             />
           )}
         </div>
@@ -803,7 +811,7 @@ function MarkdownEditorContent({
         <EditorContent editor={editor} />
       </div>
       {mode === 'source' && (
-        <textarea
+        <Textarea
           ref={sourceInput}
           id={id}
           aria-label={`${label} — ${t('Markdown source')}`}
@@ -818,13 +826,13 @@ function MarkdownEditorContent({
             onChange(event.target.value, 'source')
           }}
           placeholder={t('Write Markdown…')}
-          className="block min-h-40 w-full resize-y rounded-b-md bg-transparent p-3 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="block min-h-40 resize-y rounded-none rounded-b-lg border-0 bg-transparent p-3 font-mono leading-6 focus-visible:ring-inset focus-visible:ring-ring"
         />
       )}
 
       {/* A failed conversion keeps source editable and never substitutes a lossy result. */}
       {warning && (
-        <p role="status" className="border-t px-3 py-2 text-xs text-amber-300">
+        <p role="status" className="border-t px-3 py-2 text-xs text-warning">
           {t(warning)}
         </p>
       )}

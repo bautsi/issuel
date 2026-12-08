@@ -3,7 +3,27 @@ import type { RefObject } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
+import { Menu, MenuInput, MenuPopup } from '@/components/ui/searchable-menu'
+import { Switch } from '@/components/ui/switch'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  Inbox,
+  RefreshCw,
+  Search,
+} from 'lucide-react'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge, BadgeDot } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import {
   Select,
@@ -13,6 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { WorkspaceIssueSkeleton } from '@/components/workspace-skeleton'
 import { NewIssue } from '@/components/new-issue'
 import { RepositorySettings } from '@/components/repository-settings'
 import {
@@ -75,6 +96,7 @@ function IssueRow({ issue }: { issue: Issue }) {
   const groups = useRepositoryStatuses()
   const { t, i18n } = useTranslation()
   const location = useLocation()
+  const [assignee] = issue.assignees
   const mapped = getIssueStatus(issue, config.mapping)
   const statusName = t(
     mapped.status === 'conflict'
@@ -82,13 +104,13 @@ function IssueRow({ issue }: { issue: Issue }) {
       : groups.find((group) => group.id === mapped.status)!.title,
   )
   return (
-    <li className="relative flex h-11 min-w-0 items-center gap-2 border-t px-4 text-sm hover:bg-muted/30 focus-within:bg-muted/30 sm:gap-3">
+    <li className="workspace-issue-row relative text-sm transition-colors hover:bg-muted focus-within:bg-muted active:bg-accent">
       {/* Issue identity and vertically centered status */}
       <span className="flex shrink-0 items-center">
         <StatusIcon status={mapped.status} />
       </span>
       <span
-        className="hidden w-12 shrink-0 truncate font-mono text-[11px] text-muted-foreground sm:block"
+        className="w-9 shrink-0 truncate font-mono text-xs tabular-nums text-muted-foreground sm:w-12"
         title={`GitHub #${issue.number}`}
       >
         #{issue.number}
@@ -120,12 +142,13 @@ function IssueRow({ issue }: { issue: Issue }) {
       {mapped.conflictingLabels.length > 0 && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span
+            <Badge
+              variant="outline"
               tabIndex={0}
-              className="shrink-0 rounded border border-amber-400/30 px-1.5 py-0.5 text-[10px] text-amber-300 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="shrink-0 border-warning/30 text-warning"
             >
               {t('Conflict')}
-            </span>
+            </Badge>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="wrap-break-word">
             {t('Conflicting status labels: {{labels}}', {
@@ -137,12 +160,12 @@ function IssueRow({ issue }: { issue: Issue }) {
 
       {/* Labels stay apart at natural width and overlap only as their wrappers shrink */}
       {mapped.labels.length > 0 && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           aria-label={t('Labels: {{labels}}', {
             labels: mapped.labels.map((label) => label.name).join(', '),
           })}
-          className="flex h-7 min-w-7 flex-[0_1.5_auto] items-center overflow-hidden rounded-full outline-none transition-[flex-shrink] duration-200 hover:shrink-[0.3] focus-visible:shrink-[0.3] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          className="h-7 min-w-7 flex-[0_1.5_auto] px-0 items-center overflow-hidden rounded-full outline-none transition-[flex-shrink] duration-200 hover:shrink-[0.3] focus-visible:shrink-[0.3] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
         >
           <span className="flex min-w-0 flex-1 items-center gap-1">
             {mapped.labels.map((label, index) => (
@@ -150,28 +173,25 @@ function IssueRow({ issue }: { issue: Issue }) {
                 key={label.id ?? label.name}
                 className="relative flex min-w-0 shrink last:shrink-[0.000001]"
               >
-                <span
-                  className={`relative inline-flex min-w-0 max-w-28 items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-[11px] text-muted-foreground ${index === mapped.labels.length - 1 ? 'shrink' : 'shrink-0'}`}
+                <Badge
+                  className={`relative min-w-0 max-w-28 py-0.5 text-muted-foreground ${index === mapped.labels.length - 1 ? 'shrink' : 'shrink-0'}`}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                  <BadgeDot
+                    className="text-muted-foreground"
                     style={
-                      label.color
-                        ? { backgroundColor: `#${label.color}` }
-                        : undefined
+                      label.color ? { color: `#${label.color}` } : undefined
                     }
                   />
                   <span className="truncate">{label.name}</span>
-                </span>
+                </Badge>
               </span>
             ))}
           </span>
-        </button>
+        </Button>
       )}
 
       {/* Compact assignee identity and date stay on the same line */}
-      {issue.assignees.length > 0 && (
+      {assignee ? (
         <Tooltip disableHoverableContent>
           <TooltipTrigger asChild>
             <span
@@ -181,9 +201,21 @@ function IssueRow({ issue }: { issue: Issue }) {
               })}
               className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-[10px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {issue.assignees.length > 1
-                ? issue.assignees.length
-                : issue.assignees[0].login.slice(0, 1).toUpperCase()}
+              {issue.assignees.length > 1 ? (
+                issue.assignees.length
+              ) : (
+                <Avatar aria-hidden="true" className="size-full">
+                  <AvatarImage
+                    src={`https://avatars.githubusercontent.com/u/${assignee.id}?s=48`}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                  <AvatarFallback>
+                    {assignee.login.slice(0, 1).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+              )}
             </span>
           </TooltipTrigger>
           <TooltipContent
@@ -194,12 +226,14 @@ function IssueRow({ issue }: { issue: Issue }) {
             {issue.assignees.map((user) => `@${user.login}`).join(', ')}
           </TooltipContent>
         </Tooltip>
+      ) : (
+        <span aria-hidden="true" className="hidden size-6 shrink-0 sm:block" />
       )}
       <Tooltip disableHoverableContent>
         <TooltipTrigger asChild>
           <time
             tabIndex={0}
-            className="w-14 shrink-0 rounded-sm text-right text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-16"
+            className="hidden w-14 shrink-0 rounded-sm text-right text-[11px] tabular-nums sm:block text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
             dateTime={issue.updated_at}
           >
             {new Date(issue.updated_at).toLocaleDateString(
@@ -233,7 +267,6 @@ function IssueSearchGroup({
   label,
   sort,
   expanded,
-  onToggle,
   onSessionExpired,
   cachedIssues,
 }: {
@@ -244,7 +277,6 @@ function IssueSearchGroup({
   label: string
   sort: string
   expanded: boolean
-  onToggle: () => void
   onSessionExpired: () => void
   cachedIssues: Issue[] | null
 }) {
@@ -292,137 +324,120 @@ function IssueSearchGroup({
   const limited = pages.some((page) => page.searchLimited)
   const total = pages.at(-1)?.totalCount ?? 0
   return (
-    <section aria-labelledby={`search-${group.id}-heading`}>
+    <AccordionItem value={group.id} className="border-t">
       {/* Each group retains its own expansion and accepted result counts */}
-      <h3 id={`search-${group.id}-heading`}>
-        <Button
-          variant="outline"
-          aria-expanded={expanded}
-          aria-controls={`search-${group.id}-issues`}
-          onClick={onToggle}
-          className="h-auto w-full justify-start rounded-none border-x-0 border-b-0 bg-muted/30 px-4 py-3 text-xs shadow-none"
-        >
-          <span aria-hidden="true" className="w-2 text-muted-foreground">
-            {expanded ? '▾' : '▸'}
-          </span>
+      <AccordionHeader>
+        <AccordionTrigger>
           <StatusIcon status={group.id} />
           {t(group.title)}
-          <span className="font-normal text-muted-foreground">
+          <span className="font-normal tabular-nums text-muted-foreground">
             {query.data || cached
               ? t('{{count}} loaded', { count: items.length })
               : t('Not loaded')}
           </span>
           {(incomplete || limited || query.isError) && (
-            <span className="ml-auto text-destructive">{t('Incomplete')}</span>
+            <span className="text-destructive">{t('Incomplete')}</span>
           )}
-        </Button>
-      </h3>
+        </AccordionTrigger>
+      </AccordionHeader>
 
       {/* Cache remains visible while this group's query updates */}
-      {expanded && (
-        <div id={`search-${group.id}-issues`} aria-busy={query.isFetching}>
-          {!query.data && !cached && !query.isError && (
-            <p
-              role="status"
-              className="border-t px-4 py-3 text-xs text-muted-foreground"
-            >
-              {t(query.isPaused ? 'Waiting for a connection…' : 'Loading…')}
-            </p>
-          )}
-          {query.data && (
-            <p
-              role="status"
-              className="border-t px-4 py-3 text-xs text-muted-foreground"
-            >
-              {t(
-                incomplete
-                  ? '{{loaded}} loaded · GitHub reports {{total}} matches so far; results incomplete'
-                  : '{{loaded}} loaded · {{total}} matches reported by GitHub',
-                { loaded: items.length, total },
-              )}
-              {query.isRefetching && ` · ${t('Refreshing…')}`}
-            </p>
-          )}
-          {cached && query.isFetching && (
-            <p
-              role="status"
-              className="border-t px-4 py-3 text-xs text-muted-foreground"
-            >
-              {t('Refreshing…')}
-            </p>
-          )}
-          {query.isError && !query.data && !cached && (
-            <FeedbackAlert
-              className="mx-4 my-3"
-              title={t('Search unavailable')}
-              description={feedbackMessage(query.error)}
-            />
-          )}
-          {query.isPaused && query.data && (
-            <p
-              role="status"
-              className="px-4 py-3 text-xs text-muted-foreground"
-            >
-              {t('Waiting for a connection…')}
-            </p>
-          )}
-          {limited && (
-            <p role="status" className="px-4 py-3 text-xs text-amber-300">
-              {t(
-                'GitHub Search returns only the first 1,000 matches. Narrow the search to see other results.',
-              )}
-            </p>
-          )}
-          {incomplete && (
-            <p role="status" className="px-4 py-3 text-xs text-amber-300">
-              {t(
-                'GitHub returned incomplete search results. Counts and pages may be partial; refresh to retry.',
-              )}
-            </p>
-          )}
+      <AccordionPanel aria-busy={query.isFetching}>
+        {!query.data && !cached && !query.isError && (
+          <p
+            role="status"
+            className="border-t px-4 py-3 text-xs text-muted-foreground"
+          >
+            {t(query.isPaused ? 'Waiting for a connection…' : 'Loading…')}
+          </p>
+        )}
+        {query.data && (
+          <p
+            role="status"
+            className="border-t px-4 py-3 text-xs text-muted-foreground"
+          >
+            {t(
+              incomplete
+                ? '{{loaded}} loaded · GitHub reports {{total}} matches so far; results incomplete'
+                : '{{loaded}} loaded · {{total}} matches reported by GitHub',
+              { loaded: items.length, total },
+            )}
+            {query.isRefetching && ` · ${t('Refreshing…')}`}
+          </p>
+        )}
+        {cached && query.isFetching && (
+          <p
+            role="status"
+            className="border-t px-4 py-3 text-xs text-muted-foreground"
+          >
+            {t('Refreshing…')}
+          </p>
+        )}
+        {query.isError && !query.data && !cached && (
+          <FeedbackAlert
+            className="mx-4 my-3"
+            title={t('Search unavailable')}
+            description={feedbackMessage(query.error)}
+          />
+        )}
+        {query.isPaused && query.data && (
+          <p role="status" className="px-4 py-3 text-xs text-muted-foreground">
+            {t('Waiting for a connection…')}
+          </p>
+        )}
+        {limited && (
+          <p role="status" className="px-4 py-3 text-xs text-warning">
+            {t(
+              'GitHub Search returns only the first 1,000 matches. Narrow the search to see other results.',
+            )}
+          </p>
+        )}
+        {incomplete && (
+          <p role="status" className="px-4 py-3 text-xs text-warning">
+            {t(
+              'GitHub returned incomplete search results. Counts and pages may be partial; refresh to retry.',
+            )}
+          </p>
+        )}
 
-          {/* Only the current status's pages populate this list */}
-          <ul aria-label={t('{{status}} issues', { status: t(group.title) })}>
-            {items.map((issue) => (
-              <IssueRow key={issue.id} issue={issue} />
-            ))}
-          </ul>
-          {query.data && total === 0 && !query.isError && !incomplete && (
-            <p className="border-t px-4 py-5 text-xs text-muted-foreground">
-              {t('No issues in this group.')}
-            </p>
-          )}
+        {/* Only the current status's pages populate this list */}
+        <ul aria-label={t('{{status}} issues', { status: t(group.title) })}>
+          {items.map((issue) => (
+            <IssueRow key={issue.id} issue={issue} />
+          ))}
+        </ul>
+        {query.data && total === 0 && !query.isError && !incomplete && (
+          <p className="border-t px-4 py-5 text-xs text-muted-foreground">
+            {t('No issues in this group.')}
+          </p>
+        )}
 
-          {/* Failed pages retry within this group without discarding earlier accepted rows */}
-          {(query.hasNextPage || query.isError) && (
-            <Button
-              variant="outline"
-              aria-label={t('Load more {{status}} issues', {
-                status: t(group.title),
-              })}
-              className="h-11 w-full rounded-none border-x-0 border-b-0 text-xs"
-              disabled={
-                query.isFetching || query.isRefreshing || query.isPaused
-              }
-              onClick={() =>
-                void (query.data &&
-                (!query.isError || query.isFetchNextPageError)
-                  ? query.fetchNextPage({ cancelRefetch: false })
-                  : query.refetch())
-              }
-            >
-              {t(
-                query.isFetching
-                  ? 'Loading…'
-                  : query.isError
-                    ? 'Retry failed page'
-                    : 'Load more…',
-              )}
-            </Button>
-          )}
-        </div>
-      )}
-    </section>
+        {/* Failed pages retry within this group without discarding earlier accepted rows */}
+        {(query.hasNextPage || query.isError) && (
+          <Button
+            variant="outline"
+            aria-label={t('Load more {{status}} issues', {
+              status: t(group.title),
+            })}
+            className="h-9 w-full rounded-none border-x-0 border-b-0 text-xs"
+            disabled={query.isFetching || query.isRefreshing || query.isPaused}
+            onClick={() =>
+              void (query.data && (!query.isError || query.isFetchNextPageError)
+                ? query.fetchNextPage({ cancelRefetch: false })
+                : query.refetch())
+            }
+          >
+            {t(
+              query.isFetching
+                ? 'Loading…'
+                : query.isError
+                  ? 'Retry failed page'
+                  : 'Load more…',
+            )}
+          </Button>
+        )}
+      </AccordionPanel>
+    </AccordionItem>
   )
 }
 
@@ -437,7 +452,8 @@ export function Workspace({
   repository: {
     id: number
     full_name: string
-    private: boolean
+    owner: string
+    name: string
     permissions: Record<string, boolean>
     installations: { permissions: Record<string, string> }[]
   }
@@ -470,12 +486,6 @@ export function Workspace({
   ])
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [labelText, setLabelText] = useState('')
-  const labelInput = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!labelsOpen) return
-    const timer = window.setTimeout(() => labelInput.current?.focus(), 0)
-    return () => window.clearTimeout(timer)
-  }, [labelsOpen])
   const [searchFailure, setSearchFailure] = useState<{
     identity: string
     error: IssueReadError
@@ -760,6 +770,16 @@ export function Workspace({
     setStored({ preferences, unavailable: !saved })
   }
 
+  const expandedStatusGroups = groups
+    .filter(({ id }) => stored.preferences.expandedGroups[id])
+    .map(({ id }) => id)
+
+  function saveExpandedStatusGroups(expanded: IssueStatus[]) {
+    const expandedGroups = { ...stored.preferences.expandedGroups }
+    for (const { id } of groups) expandedGroups[id] = expanded.includes(id)
+    savePreferences({ ...stored.preferences, expandedGroups })
+  }
+
   /** Restore title ordering for loaded rows and keep date sorting aligned with provider queries. */
   function compareIssues(a: Issue, b: Issue) {
     if (searchSort === 'title')
@@ -835,7 +855,7 @@ export function Workspace({
     search.hasNextPage || searchError ? (
       <Button
         variant="outline"
-        className="h-11 w-full rounded-none border-x-0 border-b-0 text-xs"
+        className="h-9 w-full rounded-none border-x-0 border-b-0 text-xs"
         disabled={search.isFetching || search.isRefreshing || search.isPaused}
         onClick={() =>
           void (searchFailure?.identity === searchIdentity
@@ -855,108 +875,90 @@ export function Workspace({
       </Button>
     ) : null
 
+  const matchingSearchLabels = (search.labels.data?.labels ?? []).filter(
+    (label) =>
+      label.name.toLowerCase().includes(labelText.trim().toLowerCase()) &&
+      !groups.some(
+        (status) =>
+          status.state === 'open' &&
+          status.label?.toLowerCase() === label.name.toLowerCase(),
+      ),
+  )
+
   return (
     <TooltipProvider delayDuration={300}>
-      {/* Workspace identity */}
-      <header>
-        <p className="text-xs font-medium tracking-widest text-muted-foreground">
-          {t('REPOSITORY WORKSPACE')}
-        </p>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h1 className="wrap-break-word text-2xl font-semibold tracking-tight">
-              {repository.full_name}
-            </h1>
-            <p className="mt-3 text-sm text-muted-foreground">
-              {t('{{visibility}} repository · GitHub Issues', {
-                visibility: t(repository.private ? 'Private' : 'Public'),
-              })}
-            </p>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="min-w-0 flex-1 wrap-break-word text-xl font-semibold tracking-tight">
+          <span className="font-normal text-muted-foreground">
+            {repository.owner} /{' '}
+          </span>
+          {repository.name}
+        </h1>
 
-          {/* Repository actions */}
-          <div className="ml-auto flex shrink-0 items-end gap-2">
-            <Button
-              variant="outline"
-              aria-label={t(
-                search.active
-                  ? 'Refresh search'
-                  : listRefreshing
-                    ? 'Refreshing…'
-                    : 'Refresh issues',
-              )}
-              aria-busy={
-                search.active
-                  ? search.isFetching || search.isRefreshing
-                  : listRefreshing
-              }
-              title={t(
-                search.active
-                  ? 'Refresh search'
-                  : listRefreshing
-                    ? 'Refreshing…'
-                    : 'Refresh issues',
-              )}
-              className="size-8 border-transparent bg-transparent p-0 text-muted-foreground shadow-none"
-              disabled={
-                search.active
-                  ? search.isFetching || search.isRefreshing || search.isPaused
-                  : listRefreshing || !open.data || open.isPaused
-              }
-              onClick={() =>
-                void (search.active ? refreshSearch() : refreshIssues())
-              }
-            >
-              <svg
-                aria-hidden="true"
-                className={`size-3.5 ${(search.active ? search.isFetching || search.isRefreshing : listRefreshing) ? 'motion-safe:animate-spin' : ''}`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                {(
-                  search.active
-                    ? search.isFetching || search.isRefreshing
-                    : listRefreshing
-                ) ? (
-                  <>
-                    <circle cx="12" cy="12" r="9" opacity="0.25" />
-                    <path d="M12 3a9 9 0 0 1 9 9" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M20 7v5h-5M4 17v-5h5" />
-                    <path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17" />
-                  </>
-                )}
-              </svg>
-            </Button>
-
-            {/* Repository mapping settings sit beside manual refresh */}
-            <RepositorySettings
-              canCreateLabel={canWrite}
-              canWrite={
-                !!repository.permissions.push &&
-                repository.installations.some(
-                  (installation) =>
-                    installation.permissions.contents === 'write',
-                )
-              }
-            />
-
-            {/* Issue creation requires both user and App write access */}
-            {canWrite && (
-              <NewIssue
-                userId={userId}
-                repositoryId={repository.id}
-                fullName={repository.full_name}
-                onSessionExpired={onSessionExpired}
-              />
+        {/* Repository actions */}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            aria-label={t(
+              search.active
+                ? 'Refresh search'
+                : listRefreshing
+                  ? 'Refreshing…'
+                  : 'Refresh issues',
             )}
-          </div>
+            aria-busy={
+              search.active
+                ? search.isFetching || search.isRefreshing
+                : listRefreshing
+            }
+            title={t(
+              search.active
+                ? 'Refresh search'
+                : listRefreshing
+                  ? 'Refreshing…'
+                  : 'Refresh issues',
+            )}
+            className="size-8 p-0"
+            disabled={
+              search.active
+                ? search.isFetching || search.isRefreshing || search.isPaused
+                : listRefreshing || !open.data || open.isPaused
+            }
+            onClick={() =>
+              void (search.active ? refreshSearch() : refreshIssues())
+            }
+          >
+            {(
+              search.active
+                ? search.isFetching || search.isRefreshing
+                : listRefreshing
+            ) ? (
+              <Spinner />
+            ) : (
+              <RefreshCw aria-hidden="true" />
+            )}
+          </Button>
+
+          {/* Repository mapping settings sit beside manual refresh */}
+          <RepositorySettings
+            canCreateLabel={canWrite}
+            canWrite={
+              !!repository.permissions.push &&
+              repository.installations.some(
+                (installation) => installation.permissions.contents === 'write',
+              )
+            }
+          />
+
+          {/* Issue creation requires both user and App write access */}
+          {canWrite && (
+            <NewIssue
+              userId={userId}
+              repositoryId={repository.id}
+              fullName={repository.full_name}
+              onSessionExpired={onSessionExpired}
+            />
+          )}
         </div>
       </header>
 
@@ -970,9 +972,9 @@ export function Workspace({
       )}
 
       {/* Repository-wide search and status/label filters */}
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      <div className="workspace-search-tools">
         <form
-          className="flex min-w-40 flex-1 items-center gap-2"
+          className="workspace-search-field"
           role="search"
           onSubmit={(event) => {
             event.preventDefault()
@@ -982,7 +984,7 @@ export function Workspace({
             else updateSearch('q', text)
           }}
         >
-          <input
+          <Input
             key={searchText}
             ref={searchInput}
             type="search"
@@ -990,7 +992,7 @@ export function Workspace({
             placeholder={t('Search title, body and comments…')}
             maxLength={256}
             defaultValue={searchText}
-            className="h-8 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-w-0 flex-1"
           />
           <Button
             type="submit"
@@ -999,18 +1001,7 @@ export function Workspace({
             title={t('Search all repository issues')}
             className="size-8 shrink-0 p-0"
           >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            >
-              <circle cx="10.5" cy="10.5" r="6.5" />
-              <path d="m16 16 4 4" />
-            </svg>
+            <Search aria-hidden="true" />
           </Button>
         </form>
         {searchText && (
@@ -1029,7 +1020,7 @@ export function Workspace({
         >
           <SelectTrigger
             aria-label={t('Filter by status')}
-            className="h-8 w-36 text-xs"
+            className="h-8 w-32 max-w-full text-xs"
           >
             <SelectValue />
           </SelectTrigger>
@@ -1043,113 +1034,133 @@ export function Workspace({
           </SelectContent>
         </Select>
 
-        {/* Existing repository labels are searched locally, without changing GitHub labels */}
-        <Select
-          open={labelsOpen}
-          onOpenChange={setLabelsOpen}
-          value={searchLabel ? `label:${searchLabel}` : 'all'}
-          onValueChange={(value) =>
-            updateSearch('label', value === 'all' ? '' : value.slice(6))
-          }
+        {/* The searchable menu keeps text entry and option navigation in the same focus model. */}
+        <Menu.FilterProvider
+          filter={null}
+          value={labelText}
+          onValueChange={setLabelText}
         >
-          <SelectTrigger
-            aria-label={t('Filter by label')}
-            className="h-8 w-36 text-xs"
+          <Menu.Root
+            modal={false}
+            open={labelsOpen}
+            onOpenChange={(open) => {
+              setLabelsOpen(open)
+              if (open) setLabelText('')
+            }}
           >
-            <SelectValue>{searchLabel || t('All labels')}</SelectValue>
-          </SelectTrigger>
-          <SelectContent className="w-64">
-            <input
-              ref={labelInput}
-              aria-label={t('Search labels')}
-              placeholder={t('Search labels')}
-              value={labelText}
-              onChange={(event) => setLabelText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') return
-                event.stopPropagation()
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault()
-                  event.currentTarget.parentElement
-                    ?.querySelector<HTMLElement>('[role="option"]')
-                    ?.focus()
-                }
-              }}
-              className="h-8 w-full rounded border bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <div className="mt-2 max-h-56 overflow-y-auto">
-              <SelectItem value="all">{t('All labels')}</SelectItem>
-              {search.labels.isPending && (
-                <p role="status" className="p-2 text-xs">
-                  {t(
-                    search.labels.isPaused
-                      ? 'Waiting for a connection…'
-                      : 'Loading…',
-                  )}
-                </p>
-              )}
-              {search.labels.isError && (
-                <FeedbackAlert
-                  className="m-2"
-                  title={t('Could not load search labels')}
-                  description={feedbackMessage(search.labels.error)}
-                >
-                  <Button
-                    variant="outline"
-                    className="mt-2 h-8 text-xs"
-                    disabled={
-                      search.labels.isFetching || search.labels.isPaused
-                    }
-                    onClick={() => void search.labels.refetch()}
-                  >
-                    {t('Retry')}
-                  </Button>
-                </FeedbackAlert>
-              )}
-              {search.labels.data?.labels
-                .filter(
-                  (label) =>
-                    !groups.some(
-                      (status) =>
-                        status.state === 'open' &&
-                        status.label?.toLowerCase() ===
-                          label.name.toLowerCase(),
-                    ),
-                )
-                .filter((label) =>
-                  label.name
-                    .toLowerCase()
-                    .includes(labelText.trim().toLowerCase()),
-                )
-                .map((label) => (
-                  <SelectItem
-                    key={label.id}
-                    value={`label:${label.name}`}
-                    textValue={label.name}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: `#${label.color}` }}
-                      />
-                      <span className="truncate">{label.name}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-              {search.labels.data &&
-                !search.labels.data.labels.some((label) =>
-                  label.name
-                    .toLowerCase()
-                    .includes(labelText.trim().toLowerCase()),
-                ) && (
-                  <p className="p-2 text-xs text-muted-foreground">
-                    {t('No labels found.')}
-                  </p>
-                )}
-            </div>
-          </SelectContent>
-        </Select>
+            <Menu.Trigger
+              aria-label={t('Filter by label')}
+              title={searchLabel || t('All labels')}
+              render={
+                <Button
+                  variant="outline"
+                  className="w-32 max-w-full justify-between text-xs"
+                />
+              }
+            >
+              <span className="truncate">{searchLabel || t('All labels')}</span>
+              <ChevronDownIcon
+                aria-hidden="true"
+                className="size-3.5 text-muted-foreground"
+              />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner align="end" sideOffset={4} className="z-50">
+                <MenuPopup className="flex max-h-(--available-height) w-64 max-w-[calc(100vw-2rem)] flex-col overflow-hidden">
+                  <MenuInput
+                    aria-label={t('Search labels')}
+                    placeholder={t('Search labels')}
+                    className="mb-1 w-full shrink-0 text-xs"
+                  />
+                  <Menu.List className="min-h-0 overflow-y-auto">
+                    <Menu.RadioGroup
+                      value={searchLabel ? `label:${searchLabel}` : 'all'}
+                      onValueChange={(value: string) =>
+                        updateSearch(
+                          'label',
+                          value === 'all' ? '' : value.slice(6),
+                        )
+                      }
+                    >
+                      <Menu.RadioItem
+                        value="all"
+                        closeOnClick
+                        className="menu-option cursor-default pr-8"
+                      >
+                        {t('All labels')}
+                        <Menu.RadioItemIndicator className="absolute right-2">
+                          <CheckIcon aria-hidden="true" className="size-3.5" />
+                        </Menu.RadioItemIndicator>
+                      </Menu.RadioItem>
+                      {matchingSearchLabels.map((label) => (
+                        <Menu.RadioItem
+                          key={label.id}
+                          value={`label:${label.name}`}
+                          closeOnClick
+                          className="menu-option cursor-default pr-8"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: `#${label.color}` }}
+                          />
+                          <span className="truncate">{label.name}</span>
+                          <Menu.RadioItemIndicator className="absolute right-2">
+                            <CheckIcon
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                          </Menu.RadioItemIndicator>
+                        </Menu.RadioItem>
+                      ))}
+                    </Menu.RadioGroup>
+                    {search.labels.isPending && (
+                      <p
+                        role="status"
+                        className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
+                      >
+                        <Spinner />
+                        {t(
+                          search.labels.isPaused
+                            ? 'Waiting for a connection…'
+                            : 'Loading…',
+                        )}
+                      </p>
+                    )}
+                    {search.labels.isError && (
+                      <>
+                        <FeedbackAlert
+                          className="m-1"
+                          title={t('Could not load search labels')}
+                          description={feedbackMessage(search.labels.error)}
+                        />
+                        <Menu.Item
+                          className="menu-option"
+                          closeOnClick={false}
+                          disabled={
+                            search.labels.isFetching || search.labels.isPaused
+                          }
+                          onClick={() => void search.labels.refetch()}
+                        >
+                          {t('Retry')}
+                        </Menu.Item>
+                      </>
+                    )}
+                    {search.labels.isSuccess &&
+                      !matchingSearchLabels.length && (
+                        <p
+                          role="status"
+                          className="px-2 py-2 text-xs text-muted-foreground"
+                        >
+                          {t('No labels found.')}
+                        </p>
+                      )}
+                  </Menu.List>
+                </MenuPopup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </Menu.FilterProvider>
 
         {(searchText.trim() || searchStatus !== 'all' || searchLabel) && (
           <Button
@@ -1165,32 +1176,24 @@ export function Workspace({
       {/* List settings and Open loading progress */}
       <section
         aria-labelledby="issues-heading"
-        className="mt-4 overflow-hidden rounded-xl border bg-card"
+        className="mt-4 min-w-0 border-y"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
-          <h2 id="issues-heading" className="font-semibold">
+        <div className="workspace-list-toolbar">
+          <h2 id="issues-heading" className="text-sm font-semibold">
             {t('Issues')}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {/* Grouping is independent of search, filters and sorting */}
-            <Button
-              type="button"
-              variant="outline"
-              role="switch"
-              aria-checked={groupByStatus}
-              className="h-8 border-0 bg-transparent px-2 text-xs shadow-none"
-              onClick={() => updateSearch('group', groupByStatus ? 'none' : '')}
-            >
-              <span
-                aria-hidden="true"
-                className={`flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${groupByStatus ? 'bg-primary' : 'bg-muted-foreground/40'}`}
-              >
-                <span
-                  className={`size-3 rounded-full bg-background transition-transform ${groupByStatus ? 'translate-x-3' : ''}`}
-                />
-              </span>
+            <label className="flex h-8 cursor-pointer items-center gap-2 px-2 text-xs font-medium text-muted-foreground">
+              <Switch
+                aria-label={t('Group by status')}
+                checked={groupByStatus}
+                onCheckedChange={(checked) =>
+                  updateSearch('group', checked ? '' : 'none')
+                }
+              />
               {t('Group by status')}
-            </Button>
+            </label>
 
             <Select
               value={searchSort}
@@ -1202,7 +1205,7 @@ export function Workspace({
                     ? 'Sort loaded issues'
                     : 'Sort all search results',
                 )}
-                className="h-8 w-48 text-xs"
+                className="h-8 w-44 max-w-full text-xs"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -1222,7 +1225,11 @@ export function Workspace({
 
         {/* Every grouped search owns its status query and pagination, regardless of filter type */}
         {search.active && groupByStatus && (
-          <>
+          <Accordion
+            multiple
+            value={expandedStatusGroups}
+            onValueChange={saveExpandedStatusGroups}
+          >
             {groups
               .filter(
                 (group) => searchStatus === 'all' || group.id === searchStatus,
@@ -1237,16 +1244,6 @@ export function Workspace({
                   label={searchLabel}
                   sort={searchSort}
                   expanded={stored.preferences.expandedGroups[group.id]}
-                  onToggle={() =>
-                    savePreferences({
-                      ...stored.preferences,
-                      expandedGroups: {
-                        ...stored.preferences.expandedGroups,
-                        [group.id]:
-                          !stored.preferences.expandedGroups[group.id],
-                      },
-                    })
-                  }
                   onSessionExpired={onSessionExpired}
                   cachedIssues={
                     group.state === 'open' &&
@@ -1265,7 +1262,7 @@ export function Workspace({
                   }
                 />
               ))}
-          </>
+          </Accordion>
         )}
 
         {/* Flat search keeps one globally ordered result list and cursor */}
@@ -1310,14 +1307,14 @@ export function Workspace({
                   </p>
                 )}
                 {searchLimited && (
-                  <p role="status" className="px-4 py-3 text-xs text-amber-300">
+                  <p role="status" className="px-4 py-3 text-xs text-warning">
                     {t(
                       'GitHub Search returns only the first 1,000 matches. Narrow the search to see other results.',
                     )}
                   </p>
                 )}
                 {searchIncomplete && (
-                  <p role="status" className="px-4 py-3 text-xs text-amber-300">
+                  <p role="status" className="px-4 py-3 text-xs text-warning">
                     {t(
                       'GitHub returned incomplete search results. Counts and pages may be partial; refresh to retry.',
                     )}
@@ -1343,7 +1340,11 @@ export function Workspace({
                   searchIssues.length === 0 &&
                   !searchError &&
                   !searchIncomplete && (
-                    <p className="border-t px-4 py-8 text-sm text-muted-foreground">
+                    <p className="list-state">
+                      <Inbox
+                        aria-hidden="true"
+                        className="size-5 text-muted-foreground"
+                      />
                       {t('No matching issues found.')}
                     </p>
                   )}
@@ -1362,30 +1363,29 @@ export function Workspace({
 
         {/* The original grouped list resumes when search and filters are cleared */}
         {!search.active && (
-          <>
-            {!open.data && !openError && (
-              <div
-                role="status"
-                className="flex min-h-72 flex-col items-center justify-center gap-4 border-t"
-              >
-                <span
-                  aria-hidden="true"
-                  className="relative block h-0.5 w-12 overflow-hidden rounded-full bg-foreground/10"
-                >
-                  <span className="absolute inset-y-0 left-1/3 w-1/3 rounded-full bg-foreground/50 motion-safe:animate-[issuel-loading_1.6s_ease-in-out_infinite]" />
-                </span>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    open.isPaused
-                      ? 'Waiting for a connection…'
-                      : 'Loading issues…',
-                  )}
-                </p>
-              </div>
-            )}
+          <Accordion
+            multiple
+            value={expandedStatusGroups}
+            onValueChange={saveExpandedStatusGroups}
+          >
+            {!open.data &&
+              !openError &&
+              (open.isPaused ? (
+                <div role="status" className="list-state min-h-48">
+                  <Spinner className="text-primary" />
+                  <p>{t('Waiting for a connection…')}</p>
+                </div>
+              ) : (
+                <div role="status" aria-busy="true">
+                  <span className="sr-only">{t('Loading issues…')}</span>
+                  <WorkspaceIssueSkeleton
+                    expandedGroups={stored.preferences.expandedGroups}
+                  />
+                </div>
+              ))}
             {open.data && (
               <div
-                className="border-t px-4 py-3 text-xs text-muted-foreground"
+                className="workspace-count-row"
                 role="status"
                 aria-live="polite"
               >
@@ -1436,9 +1436,9 @@ export function Workspace({
             {open.data && conflicts.length > 0 && (
               <aside
                 aria-label={t('Mapping conflicts')}
-                className="border-t border-amber-400/30 bg-amber-400/5"
+                className="border-t border-warning/30 bg-warning/5"
               >
-                <p className="px-4 py-3 text-xs text-amber-300">
+                <p className="px-4 py-3 text-xs text-warning">
                   {t(
                     'Mapping conflicts · {{count}} loaded · Resolve labels on GitHub; these issues are excluded from the status groups.',
                     { count: conflicts.length },
@@ -1482,7 +1482,6 @@ export function Workspace({
                   : waitingForOpen
                     ? []
                     : mapped.filter((item) => item.status === group.id)
-                const expanded = stored.preferences.expandedGroups[group.id]
                 const searchLimited =
                   query.data?.pages.some((page) => page.searchLimited) ?? false
                 const searchPending =
@@ -1494,36 +1493,16 @@ export function Workspace({
                   !searchPending &&
                   !searchLimited
                 return (
-                  <section
+                  <AccordionItem
                     key={group.id}
-                    aria-labelledby={`${group.id}-heading`}
+                    value={group.id}
                     className="border-t"
                   >
-                    <h3 id={`${group.id}-heading`}>
-                      <Button
-                        variant="outline"
-                        aria-expanded={expanded}
-                        aria-controls={`${group.id}-issues`}
-                        className="h-auto w-full justify-start rounded-none border-0 bg-muted/30 px-4 py-3 text-xs shadow-none"
-                        onClick={() =>
-                          savePreferences({
-                            ...stored.preferences,
-                            expandedGroups: {
-                              ...stored.preferences.expandedGroups,
-                              [group.id]: !expanded,
-                            },
-                          })
-                        }
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="w-2 text-muted-foreground"
-                        >
-                          {expanded ? '▾' : '▸'}
-                        </span>
+                    <AccordionHeader>
+                      <AccordionTrigger>
                         <StatusIcon status={group.id} />
                         <span>{t(group.title)}</span>
-                        <span className="font-normal text-muted-foreground">
+                        <span className="font-normal tabular-nums text-muted-foreground">
                           {waitingForOpen
                             ? '—'
                             : !query.data
@@ -1539,143 +1518,137 @@ export function Workspace({
                                   })}
                         </span>
                         {closedGroup && (query.isError || searchLimited) && (
-                          <span className="ml-auto text-destructive">
+                          <span className="text-destructive">
                             {t('Incomplete')}
                           </span>
                         )}
-                      </Button>
-                    </h3>
-                    {expanded && (
-                      <div
-                        id={`${group.id}-issues`}
-                        aria-busy={query.isFetching}
-                      >
-                        {/* Partial groups wait for correctly ordered data instead of showing old rows */}
-                        {((closedGroup && !query.data) || waitingForOpen) &&
-                          query.isFetching && (
-                            <div
-                              role="status"
-                              className="flex h-11 items-center gap-2 border-t px-4 sm:gap-3"
-                            >
-                              <span className="sr-only">
-                                {t('Loading {{status}} issues…', {
-                                  status: t(group.title),
-                                })}
-                              </span>
-                              <Skeleton className="size-4 shrink-0 rounded-full" />
-                              <Skeleton className="hidden h-3 w-12 shrink-0 sm:block" />
-                              <Skeleton className="h-3 w-1/3" />
-                              <span className="ml-auto text-xs text-muted-foreground">
-                                {t('Loading…')}
-                              </span>
+                      </AccordionTrigger>
+                    </AccordionHeader>
+                    <AccordionPanel aria-busy={query.isFetching}>
+                      {/* Partial groups wait for correctly ordered data instead of showing old rows */}
+                      {((closedGroup && !query.data) || waitingForOpen) &&
+                        query.isFetching && (
+                          <div role="status" className="workspace-issue-row">
+                            <span className="sr-only">
+                              {t('Loading {{status}} issues…', {
+                                status: t(group.title),
+                              })}
+                            </span>
+                            <Skeleton className="size-4 shrink-0 rounded-full" />
+                            <div className="w-9 shrink-0 sm:w-12">
+                              <Skeleton className="h-2.5 w-5" />
                             </div>
-                          )}
+                            <Skeleton className="h-3 w-1/3" />
+                            <span className="ml-auto text-xs text-muted-foreground">
+                              {t('Loading…')}
+                            </span>
+                          </div>
+                        )}
 
-                        <ul
-                          aria-label={t('{{status}} issues', {
-                            status: t(group.title),
-                          })}
-                        >
-                          {items.map(({ issue }) => (
-                            <IssueRow key={issue.id} issue={issue} />
-                          ))}
-                        </ul>
-                        {items.length === 0 &&
-                          !!query.data &&
-                          !waitingForOpen && (
-                            <p className="border-t px-4 py-5 text-xs text-muted-foreground">
+                      <ul
+                        aria-label={t('{{status}} issues', {
+                          status: t(group.title),
+                        })}
+                      >
+                        {items.map(({ issue }) => (
+                          <IssueRow key={issue.id} issue={issue} />
+                        ))}
+                      </ul>
+                      {items.length === 0 &&
+                        !!query.data &&
+                        !waitingForOpen && (
+                          <p className="workspace-empty-group">
+                            {t(
+                              complete
+                                ? 'No issues in this group.'
+                                : 'No matching issues loaded yet.',
+                            )}
+                          </p>
+                        )}
+
+                      {/* Only this Closed group's query advances when its pagination row is clicked */}
+                      {closedGroup && (
+                        <>
+                          {searchPending && (
+                            <p
+                              role="status"
+                              className="border-t px-4 py-3 text-xs text-muted-foreground"
+                            >
                               {t(
-                                complete
-                                  ? 'No issues in this group.'
-                                  : 'No matching issues loaded yet.',
+                                'GitHub search is catching up. Confirmed changes are retained; refresh later to revalidate this group.',
                               )}
                             </p>
                           )}
 
-                        {/* Only this Closed group's query advances when its pagination row is clicked */}
-                        {closedGroup && (
-                          <>
-                            {searchPending && (
-                              <p
-                                role="status"
-                                className="border-t px-4 py-3 text-xs text-muted-foreground"
-                              >
-                                {t(
-                                  'GitHub search is catching up. Confirmed changes are retained; refresh later to revalidate this group.',
-                                )}
-                              </p>
-                            )}
-
-                            {searchLimited && (
-                              <p
-                                role="status"
-                                className="border-t px-4 py-3 text-xs text-amber-300"
-                              >
-                                {t(
-                                  'GitHub Search provides at most 1,000 results. This group is incomplete; counts show only loaded issues.',
-                                )}
-                              </p>
-                            )}
-                            {query.isError && (
-                              <FeedbackAlert
-                                className="mx-4 my-3"
-                                title={t(
-                                  query.data
-                                    ? 'Closed results are incomplete.'
-                                    : 'Closed issues could not be loaded',
-                                )}
-                                description={feedbackMessage(query.error)}
-                              />
-                            )}
-                            {!query.isError && query.isPaused && (
-                              <p
-                                role="status"
-                                className="border-t px-4 py-3 text-xs text-muted-foreground"
-                              >
-                                {t(
-                                  'Offline; loading paused. Closed results are incomplete.',
-                                )}
-                              </p>
-                            )}
-                            {(query.isError || query.hasNextPage) && (
-                              <Button
-                                variant="outline"
-                                aria-label={t('Load more {{status}} issues', {
-                                  status: t(group.title),
-                                })}
-                                className="h-11 w-full rounded-none border-x-0 border-b-0 text-xs text-muted-foreground shadow-none"
-                                disabled={
-                                  listRefreshing ||
-                                  query.isFetching ||
-                                  query.isPaused
-                                }
-                                onClick={() =>
-                                  void (query.data
-                                    ? query.fetchNextPage({
-                                        cancelRefetch: false,
-                                      })
-                                    : query.refetch())
-                                }
-                              >
-                                {t(
-                                  query.isPaused
-                                    ? 'Waiting for a connection…'
-                                    : query.isFetching
-                                      ? 'Loading…'
-                                      : query.isError
-                                        ? 'Retry failed page'
-                                        : 'Load more…',
-                                )}
-                              </Button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </section>
+                          {searchLimited && (
+                            <p
+                              role="status"
+                              className="border-t px-4 py-3 text-xs text-warning"
+                            >
+                              {t(
+                                'GitHub Search provides at most 1,000 results. This group is incomplete; counts show only loaded issues.',
+                              )}
+                            </p>
+                          )}
+                          {query.isError && (
+                            <FeedbackAlert
+                              className="mx-4 my-3"
+                              title={t(
+                                query.data
+                                  ? 'Closed results are incomplete.'
+                                  : 'Closed issues could not be loaded',
+                              )}
+                              description={feedbackMessage(query.error)}
+                            />
+                          )}
+                          {!query.isError && query.isPaused && (
+                            <p
+                              role="status"
+                              className="border-t px-4 py-3 text-xs text-muted-foreground"
+                            >
+                              {t(
+                                'Offline; loading paused. Closed results are incomplete.',
+                              )}
+                            </p>
+                          )}
+                          {(query.isError || query.hasNextPage) && (
+                            <Button
+                              variant="outline"
+                              aria-label={t('Load more {{status}} issues', {
+                                status: t(group.title),
+                              })}
+                              className="h-9 w-full rounded-none border-x-0 border-b-0 text-xs text-muted-foreground shadow-none"
+                              disabled={
+                                listRefreshing ||
+                                query.isFetching ||
+                                query.isPaused
+                              }
+                              onClick={() =>
+                                void (query.data
+                                  ? query.fetchNextPage({
+                                      cancelRefetch: false,
+                                    })
+                                  : query.refetch())
+                              }
+                            >
+                              {t(
+                                query.isPaused
+                                  ? 'Waiting for a connection…'
+                                  : query.isFetching
+                                    ? 'Loading…'
+                                    : query.isError
+                                      ? 'Retry failed page'
+                                      : 'Load more…',
+                              )}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </AccordionPanel>
+                  </AccordionItem>
                 )
               })}
-          </>
+          </Accordion>
         )}
       </section>
 
