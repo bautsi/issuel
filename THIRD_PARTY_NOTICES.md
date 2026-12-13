@@ -282,7 +282,14 @@ The builder uses [electron-builder 26.18.0](https://github.com/electron-userland
 
 The installer and uninstaller embed the StdUtils 1.14 plug-in by LoRd_MuldeR. Its LGPL 2.1 license text and the author's clarification ship under `resources/notices/nsis/stdutils`. The matching source is published in the [StdUtils 1.14 source tree](https://github.com/lordmulder/stdutils/tree/1.14).
 
-The NSIS installer contains the standard `System.dll` and `nsExec.dll` plug-ins, `nsis7z.dll` 19.00, `SpiderBanner.dll` and `WinShell.dll`. The [Nsis7z archive and terms](https://nsis.sourceforge.io/Nsis7z_plug-in), [SpiderBanner archive](https://nsis.sourceforge.io/SpiderBanner_plug-in) and [WinShell archive](https://nsis.sourceforge.io/WinShell_plug-in) document the upstream plug-ins.
+The NSIS installer contains the standard `System.dll` and `nsExec.dll` plug-ins and `nsis7z.dll` 19.00. See the [Nsis7z archive and terms](https://nsis.sourceforge.io/Nsis7z_plug-in).
+
+It also embeds `SpiderBanner.dll` and `WinShell.dll` from the archives recorded in the pinned toolset recipe.
+
+- `SpiderBanner.dll` is by JasonFriday13. The [NSIS wiki entry](https://nsis.sourceforge.io/SpiderBanner_plug-in) describes it as usable in any installer.
+- `WinShell.dll` is by Anders. The [NSIS wiki entry](https://nsis.sourceforge.io/WinShell_plug-in) lists version 20121005 as freeware.
+
+The original downloads carry no separate license terms for either plug-in. The [electron-builder toolset maintainer's clarification](https://github.com/electron-userland/electron-builder-binaries/issues/248#issuecomment-6484391358) identifies the zlib/libpng terms as covering the NSIS plug-in API header `api.h`. Those terms are included in the NSIS license files under `resources/notices/nsis`.
 
 ## Docker runtime
 
