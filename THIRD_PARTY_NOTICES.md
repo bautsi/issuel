@@ -274,6 +274,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## Windows installer
+
+Electron's `LICENSE.electron.txt` and `LICENSES.chromium.html` accompany the executable. The `resources/notices` directory includes the Issuel license, the browser dependency report, this notice, the license for the embedded Node.js version, and the electron-builder and NSIS toolset notices. Hono and `@hono/node-server` retain their package licenses inside `resources/app.asar`. SQLite is provided by embedded Node through `node:sqlite`. No separate SQLite add-on is shipped.
+
+The builder uses [electron-builder 26.18.0](https://github.com/electron-userland/electron-builder/releases/tag/electron-builder%4026.18.0) and the [NSIS 1.2.1 toolset based on NSIS 3.12](https://github.com/electron-userland/electron-builder-binaries/releases/tag/nsis%401.2.1). Before distribution, verify the actual NSIS stub and plugins against the bundled terms. The [NSIS license](https://nsis.sourceforge.io/License) describes the zlib/libpng, bzip2 and CPL terms. Retain notices and provide corresponding source for the actual bundled components where their terms require it.
+
 ## Docker runtime
 
 The [Node Docker Official Image Dockerfile](https://github.com/nodejs/docker-node/blob/main/24/bookworm-slim/Dockerfile) installs Node.js and npm over Debian Bookworm slim and includes Yarn Classic. Issuel preserves the base image's files in its runtime stage.

@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@12.25.1",
+  "main": "dist/desktop/main.js",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=24"
   },
@@ -12,12 +13,15 @@
     "dev": "concurrently --kill-others --names web,api \"pnpm dev:web\" \"pnpm dev:api\"",
     "dev:web": "vite",
     "dev:api": "node --env-file=.env --input-type=module -e \"import { readConfig } from './server/auth.ts'; try { readConfig() } catch (error) { console.error(error.message); process.exit(1) }\" && node --env-file=.env --watch server/index.ts",
+    "dev:desktop": "pnpm build:desktop && pnpm --dir desktop exec electron ..",
     "lint": "eslint . --max-warnings 0",
     "check": "concurrently --max-processes 1 --names lint,typecheck,build \"pnpm lint\" \"pnpm typecheck\" \"pnpm build\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "concurrently --max-processes 1 --names client,server \"tsc --noEmit --pretty\" \"tsc -p tsconfig.server.json --noEmit --pretty\"",
     "build": "vite build && tsc -p tsconfig.server.json",
+    "build:desktop": "pnpm --dir desktop exec install-electron && vite build --mode desktop && tsc -p tsconfig.desktop.json",
+    "package:desktop": "pnpm build:desktop && node desktop/prepare-build.mjs && pnpm --dir desktop exec electron-builder --projectDir .. --win nsis --x64 --publish never && node desktop/verify-archive.mjs dist/installer/win-unpacked",
     "start": "node dist/server/index.js"
   },
   "prettier": {

@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { FeedbackAlert } from '@/components/ui/feedback-alert'
 import { LanguageSelect } from '@/components/language-select'
+import { DeviceSignIn } from '@/components/device-sign-in'
+import { DesktopGitHubSetup } from '@/components/desktop-github-setup'
 import { notificationManager, notify } from '@/lib/notify'
 
 const WorkspaceSelector = lazy(() =>
@@ -44,6 +46,8 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [configured, setConfigured] = useState(true)
+  const [desktop, setDesktop] = useState(false)
+  const [editingDesktopApp, setEditingDesktopApp] = useState(false)
   const [callbackError] = useState(() =>
     new URL(window.location.href).searchParams.get('auth_error'),
   )
@@ -76,6 +80,8 @@ export default function App() {
           cache: 'no-store',
         })
         if (controller.signal.aborted) return
+        const deviceMode = response.headers.get('X-Issuel-Auth') === 'device'
+        setDesktop(deviceMode)
         if (response.status === 401) {
           setSessionChecked(true)
           setError(
@@ -90,9 +96,11 @@ export default function App() {
         if (!response.ok) {
           if (data.error === 'auth_not_configured') {
             setConfigured(false)
-            setError(
-              'GitHub authentication is not configured. Ask the server administrator to check the runtime settings in README.',
-            )
+            if (deviceMode) setSessionChecked(true)
+            else
+              setError(
+                'GitHub authentication is not configured. Ask the server administrator to check the runtime settings in README.',
+              )
             return
           }
           if (response.status === 503 && data.error === 'refresh_in_progress') {
@@ -231,11 +239,15 @@ export default function App() {
                 >
                   {t('Try again')}
                 </Button>
-                <form method="post" action="/api/auth/login">
-                  <Button type="submit" disabled={!configured}>
-                    {t('Connect GitHub')}
-                  </Button>
-                </form>
+                {desktop ? (
+                  <DeviceSignIn disabled={!configured} />
+                ) : (
+                  <form method="post" action="/api/auth/login">
+                    <Button type="submit" disabled={!configured}>
+                      {t('Connect GitHub')}
+                    </Button>
+                  </form>
+                )}
               </div>
             </FeedbackAlert>
           )}
@@ -335,6 +347,7 @@ export default function App() {
     )
   }
 
+  const showSetup = desktop && (!configured || editingDesktopApp)
   return (
     <div className="flex min-h-svh flex-col">
       <header className="app-header relative flex min-h-(--app-header-height) items-center justify-end border-b bg-sidebar px-4">
@@ -343,7 +356,7 @@ export default function App() {
       <main className="grid flex-1 place-items-center px-5 py-10">
         <section
           aria-labelledby="connection-heading"
-          className="w-full max-w-sm"
+          className={showSetup ? 'w-full max-w-xl' : 'w-full max-w-sm'}
         >
           <img
             src="/issuel.svg"
@@ -356,36 +369,58 @@ export default function App() {
             id="connection-heading"
             className="text-3xl font-semibold tracking-tight"
           >
-            Issuel
+            {showSetup ? t('Set up GitHub') : 'Issuel'}
           </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {t(
-              'Connect your GitHub account to open your repositories and issues.',
-            )}
-          </p>
-          {error && (
-            <FeedbackAlert
-              className="mt-4"
-              title={t('GitHub connection needs attention')}
-              description={t(error)}
+          {showSetup ? (
+            <DesktopGitHubSetup
+              onSaved={() => {
+                setConfigured(true)
+                setEditingDesktopApp(false)
+                setError(null)
+              }}
+              onCancel={
+                configured ? () => setEditingDesktopApp(false) : undefined
+              }
             />
+          ) : (
+            <>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                {t(
+                  'Connect your GitHub account to open your repositories and issues.',
+                )}
+              </p>
+              {error && (
+                <FeedbackAlert
+                  className="mt-4"
+                  title={t('GitHub connection needs attention')}
+                  description={t(error)}
+                />
+              )}
+              <div className="mt-6 flex flex-wrap gap-2">
+                {desktop ? (
+                  <DeviceSignIn
+                    disabled={!configured}
+                    onConfigure={() => setEditingDesktopApp(true)}
+                  />
+                ) : (
+                  <form method="post" action="/api/auth/login">
+                    <Button type="submit" disabled={!configured}>
+                      <LogIn aria-hidden="true" />
+                      {t('Connect GitHub')}
+                    </Button>
+                  </form>
+                )}
+                {error && (
+                  <Button
+                    variant="outline"
+                    onClick={() => window.location.reload()}
+                  >
+                    {t('Try again')}
+                  </Button>
+                )}
+              </div>
+            </>
           )}
-          <div className="mt-6 flex flex-wrap gap-2">
-            <form method="post" action="/api/auth/login">
-              <Button type="submit" disabled={!configured}>
-                <LogIn aria-hidden="true" />
-                {t('Connect GitHub')}
-              </Button>
-            </form>
-            {error && (
-              <Button
-                variant="outline"
-                onClick={() => window.location.reload()}
-              >
-                {t('Try again')}
-              </Button>
-            )}
-          </div>
         </section>
       </main>
     </div>

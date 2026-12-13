@@ -74,13 +74,7 @@
   }
 
   html {
-    scrollbar-gutter: stable;
     scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
-  }
-
-  /* Radix's scroll lock reserves its own space for the removed scrollbar. */
-  html:has(> body[data-scroll-locked]) {
-    scrollbar-gutter: auto !important;
   }
 
   body {

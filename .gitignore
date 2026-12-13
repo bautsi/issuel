@@ -11,3 +11,6 @@ data/
 *.sqlite-*
 *.db
 *.db-*
+
+# Local screenshots used to prepare the setup guide.
+/.codex/*.png

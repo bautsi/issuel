@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { Context } from 'hono'
 import {
@@ -31,6 +32,14 @@ import {
 } from './issue-writes.ts'
 import { defaultStatuses } from './issue-status.ts'
 import { githubFetch } from './logging.ts'
+import { createDeviceFlow } from './device-flow.ts'
+import {
+  AuthError,
+  oauthPost,
+  readTokens,
+  responseObject,
+  type Tokens,
+} from './github-auth.ts'
 import { createRepositoryLabel } from './repository-labels.ts'
 import {
   readRepositoryConfig,
@@ -42,14 +51,27 @@ const SESSION_TTL = 30 * 24 * 60 * 60_000
 const REFRESH_MARGIN = 60_000
 const REQUEST_TIMEOUT = 10_000
 
-type Config = {
+type CommonConfig = {
   clientId: string
-  clientSecret: string
-  callback: URL
   encryptionKey: Buffer
   databasePath: string
+}
+
+type WebConfig = CommonConfig & {
+  mode: 'web'
+  clientSecret: string
+  callback: URL
   secure: boolean
 }
+
+export type DesktopConfig = Omit<CommonConfig, 'clientId'> & {
+  mode: 'desktop'
+  origin: string
+}
+
+type DesktopGitHubApp = { clientId: string; appSlug: string }
+
+type Config = WebConfig | (DesktopConfig & DesktopGitHubApp)
 
 type Session = {
   id_hash: string
@@ -62,26 +84,8 @@ type Session = {
   refresh_started_at: number | null
 }
 
-type Tokens = {
-  access: string
-  refresh: string
-  accessExpiresAt: number
-  refreshExpiresAt: number
-}
-
-/** Report only an allowlisted failure code, never upstream bodies or credentials. */
-class AuthError extends Error {
-  status: 401 | 503
-
-  /** Carry the public error code and HTTP status across the auth handlers. */
-  constructor(code: string, status: 401 | 503 = 503) {
-    super(code)
-    this.status = status
-  }
-}
-
 /** Validate process configuration and report invalid variable names without their values. */
-export function readConfig(): Config {
+export function readConfig(): WebConfig {
   const clientId = process.env.GITHUB_APP_CLIENT_ID
   const clientSecret = process.env.GITHUB_APP_CLIENT_SECRET
   const callbackUrl = process.env.GITHUB_OAUTH_CALLBACK_URL
@@ -144,6 +148,7 @@ export function readConfig(): Config {
     )
   }
   return {
+    mode: 'web',
     clientId,
     clientSecret,
     callback,
@@ -184,40 +189,17 @@ function decrypt(value: string, key: Buffer, purpose: string) {
   ]).toString('utf8')
 }
 
-/** Read a JSON object while treating malformed provider responses as temporary errors. */
-async function responseObject(
-  response: Response,
-): Promise<Record<string, unknown>> {
-  const data: unknown = await response.json().catch(() => null)
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new AuthError('github_unavailable')
-  }
-  return data as Record<string, unknown>
-}
-
 /** Trace code/token exchanges without exposing their form fields or response bodies. */
 async function exchange(
   config: Config,
   fields: Record<string, string>,
 ): Promise<Tokens> {
   const startedAt = Date.now()
-  const response = await githubFetch(
-    'https://github.com/login/oauth/access_token',
-    {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        ...fields,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-      redirect: 'error',
-    },
-  )
+  const response = await oauthPost('token', {
+    client_id: config.clientId,
+    ...(config.mode === 'web' ? { client_secret: config.clientSecret } : {}),
+    ...fields,
+  })
   if (response.status === 429 || response.status >= 500)
     throw new AuthError('github_unavailable')
   const data = await responseObject(response)
@@ -233,32 +215,12 @@ async function exchange(
   }
   if (!response.ok || data.error)
     throw new AuthError('github_authorization_failed')
-  if (
-    typeof data.access_token !== 'string' ||
-    !data.access_token ||
-    typeof data.refresh_token !== 'string' ||
-    !data.refresh_token ||
-    data.token_type !== 'bearer' ||
-    typeof data.expires_in !== 'number' ||
-    !Number.isSafeInteger(data.expires_in) ||
-    data.expires_in <= 0 ||
-    data.expires_in > 31_536_000 ||
-    typeof data.refresh_token_expires_in !== 'number' ||
-    !Number.isSafeInteger(data.refresh_token_expires_in) ||
-    data.refresh_token_expires_in <= 0 ||
-    data.refresh_token_expires_in > 31_536_000
-  )
-    throw new AuthError('expiring_tokens_required')
-  return {
-    access: data.access_token,
-    refresh: data.refresh_token,
-    accessExpiresAt: startedAt + data.expires_in * 1000,
-    refreshExpiresAt: startedAt + data.refresh_token_expires_in * 1000,
-  }
+  return readTokens(data, startedAt)
 }
 
 /** Trace identity reads and distinguish revocation from outages while exposing only public fields. */
-async function githubUser(accessToken: string) {
+async function githubUser(accessToken: string, cancellation?: AbortSignal) {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT)
   const response = await githubFetch('https://api.github.com/user', {
     headers: {
       Accept: 'application/vnd.github+json',
@@ -266,7 +228,7 @@ async function githubUser(accessToken: string) {
       'X-GitHub-Api-Version': '2026-03-10',
       'User-Agent': 'Issuel',
     },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+    signal: cancellation ? AbortSignal.any([timeout, cancellation]) : timeout,
     redirect: 'error',
   })
   if (response.status === 401)
@@ -289,17 +251,25 @@ async function githubUser(accessToken: string) {
 }
 
 /** Protect scoped search, sorted issue reads and writes with shared session and origin checks. */
-export function createAuth() {
+export function createAuth(desktop?: DesktopConfig) {
   const app = new Hono()
   const production = process.env.NODE_ENV === 'production'
-  let config: Config | null = null
-  try {
-    config = readConfig()
-  } catch (error) {
-    if (production) throw error
-    // Direct development starts can still serve the SPA with auth unavailable.
+  const desktopConfig = desktop && { ...desktop, clientId: '', appSlug: '' }
+  let config: Config | null = desktopConfig ?? null
+  if (!desktop) {
+    try {
+      config = readConfig()
+    } catch (error) {
+      if (production) throw error
+      // Direct development starts can still serve the SPA with auth unavailable.
+    }
   }
+  let device: ReturnType<typeof createDeviceFlow> | undefined
+  const origin =
+    config?.mode === 'web' ? config.callback.origin : desktop?.origin
+  const secure = config?.mode === 'web' ? config.secure : !desktop
   let database: DatabaseSync | undefined
+  let closed = false
   const repositoryAccess = new Map<
     string,
     {
@@ -331,7 +301,11 @@ export function createAuth() {
     const entry = {
       tokenHash,
       expiresAt: Infinity,
-      result: discoverRepositories(token, config!.clientId),
+      result: discoverRepositories(
+        token,
+        config!.clientId,
+        desktopConfig?.appSlug,
+      ),
     }
     repositoryAccess.set(sessionId, entry)
     try {
@@ -347,12 +321,13 @@ export function createAuth() {
 
   /** Open the auth database and ensure its schema exists. */
   function db() {
+    if (closed) throw new AuthError('authentication_unavailable')
     if (database) return database
     if (!config) throw new AuthError('auth_not_configured')
     mkdirSync(dirname(config.databasePath), { recursive: true, mode: 0o700 })
     const connection = new DatabaseSync(config.databasePath, { timeout: 5000 })
     try {
-      chmodSync(config.databasePath, 0o600)
+      if (!desktop) chmodSync(config.databasePath, 0o600)
       connection.exec(`
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = FULL;
@@ -383,16 +358,34 @@ export function createAuth() {
     }
   }
 
-  if (production) db()
+  if (production || desktop) db()
 
-  const sessionCookie = config?.secure
-    ? '__Host-issuel_session'
-    : 'issuel_session'
-  const flowCookie = config?.secure ? '__Host-issuel_oauth' : 'issuel_oauth'
+  if (desktopConfig) {
+    db().exec(`
+      CREATE TABLE IF NOT EXISTS desktop_github_app (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        client_id TEXT NOT NULL,
+        app_slug TEXT NOT NULL
+      ) STRICT
+    `)
+    const saved = db()
+      .prepare(
+        'SELECT client_id, app_slug FROM desktop_github_app WHERE id = 1',
+      )
+      .get()
+    if (saved) {
+      desktopConfig.clientId = String(saved.client_id)
+      desktopConfig.appSlug = String(saved.app_slug)
+      device = createDeviceFlow(desktopConfig.clientId)
+    }
+  }
+
+  const sessionCookie = secure ? '__Host-issuel_session' : 'issuel_session'
+  const flowCookie = secure ? '__Host-issuel_oauth' : 'issuel_oauth'
   const cookieOptions = {
     httpOnly: true,
-    secure: config?.secure ?? true,
-    sameSite: 'Lax' as const,
+    secure,
+    sameSite: desktop ? ('Strict' as const) : ('Lax' as const),
     path: '/',
   }
 
@@ -499,11 +492,12 @@ export function createAuth() {
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
     c.header('X-Content-Type-Options', 'nosniff')
+    if (desktop) c.header('X-Issuel-Auth', 'device')
     // Every future unsafe API route inherits this exact configured-origin check.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
       if (!config) return c.json({ error: 'auth_not_configured' }, 503)
       if (
-        c.req.header('Origin') !== config.callback.origin ||
+        c.req.header('Origin') !== origin ||
         c.req.header('Sec-Fetch-Site') === 'cross-site'
       ) {
         return c.json({ error: 'invalid_origin' }, 403)
@@ -512,8 +506,71 @@ export function createAuth() {
     await next()
   })
 
+  if (desktopConfig) {
+    app.get('/auth/desktop-config', (c) =>
+      c.json({
+        clientId: desktopConfig.clientId,
+        appSlug: desktopConfig.appSlug,
+      }),
+    )
+
+    const limitConfigBody = bodyLimit({
+      maxSize: 1024,
+      onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+    })
+    app.put('/auth/desktop-config', limitConfigBody, async (c) => {
+      const input = await c.req
+        .json<Partial<DesktopGitHubApp> | null>()
+        .catch(() => null)
+      const clientId =
+        typeof input?.clientId === 'string' ? input.clientId.trim() : ''
+      const appSlug =
+        typeof input?.appSlug === 'string' ? input.appSlug.trim() : ''
+      if (
+        clientId.length > 128 ||
+        !/^(Iv1\.[A-Za-z0-9]+|Iv23[A-Za-z0-9]+)$/.test(clientId)
+      )
+        return c.json({ error: 'invalid_github_client_id' }, 400)
+      if (
+        (input?.appSlug !== undefined && typeof input.appSlug !== 'string') ||
+        (appSlug && (appSlug.length > 100 || !/^[a-z0-9-]+$/.test(appSlug)))
+      )
+        return c.json({ error: 'invalid_github_app_slug' }, 400)
+
+      const appChanged = desktopConfig.clientId !== clientId
+      const connection = db()
+      connection.exec('BEGIN IMMEDIATE')
+      try {
+        connection
+          .prepare(
+            `
+              INSERT INTO desktop_github_app (id, client_id, app_slug) VALUES (1, ?, ?)
+              ON CONFLICT (id) DO UPDATE SET client_id = excluded.client_id, app_slug = excluded.app_slug
+            `,
+          )
+          .run(clientId, appSlug)
+        // Refresh tokens and sessions belong to the App that issued them.
+        if (appChanged) connection.exec('DELETE FROM sessions')
+        connection.exec('COMMIT')
+      } catch (error) {
+        connection.exec('ROLLBACK')
+        throw error
+      }
+
+      if (appChanged) {
+        device?.cancel()
+        device = createDeviceFlow(clientId)
+        clearCookie(c, sessionCookie)
+      }
+      desktopConfig.clientId = clientId
+      desktopConfig.appSlug = appSlug
+      repositoryAccess.clear()
+      return c.body(null, 204)
+    })
+  }
+
   app.use('/auth/*', async (c, next) => {
-    if (!config) return c.json({ error: 'auth_not_configured' }, 503)
+    if (!config?.clientId) return c.json({ error: 'auth_not_configured' }, 503)
     await next()
   })
 
@@ -533,8 +590,70 @@ export function createAuth() {
     return c.json({ error: failure.message }, failure.status)
   })
 
-  app.post('/auth/login', (c) => {
+  /** Replace the current session atomically after either provider flow succeeds. */
+  function establishSession(c: Context, tokens: Tokens, userId: string) {
     if (!config) throw new AuthError('auth_not_configured')
+    const { encryptionKey } = config
+    const id = randomBytes(32).toString('base64url')
+    const idHash = hash(id)
+    const expiresAt = Math.min(
+      Date.now() + SESSION_TTL,
+      tokens.refreshExpiresAt,
+    )
+    const previousId = cookieId(c, sessionCookie)
+    db().exec('BEGIN IMMEDIATE')
+    try {
+      if (previousId)
+        db()
+          .prepare('DELETE FROM sessions WHERE id_hash = ?')
+          .run(hash(previousId))
+      db()
+        .prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, NULL)')
+        .run(
+          idHash,
+          userId,
+          encrypt(tokens.access, encryptionKey, `${idHash}:access`),
+          encrypt(tokens.refresh, encryptionKey, `${idHash}:refresh`),
+          tokens.accessExpiresAt,
+          tokens.refreshExpiresAt,
+          expiresAt,
+        )
+      db().exec('COMMIT')
+    } catch (error) {
+      db().exec('ROLLBACK')
+      throw error
+    }
+    setCookie(c, sessionCookie, id, {
+      ...cookieOptions,
+      maxAge: Math.floor((expiresAt - Date.now()) / 1000),
+    })
+    cleanup()
+  }
+
+  app.post('/auth/device/start', async (c) => {
+    if (!device) return c.notFound()
+    return c.json(await device.start())
+  })
+
+  app.post('/auth/device/poll', async (c) => {
+    if (!device) return c.notFound()
+    return c.json(
+      await device.poll(async (tokens, signal) => {
+        const user = await githubUser(tokens.access, signal)
+        signal.throwIfAborted()
+        establishSession(c, tokens, user.id)
+        return user
+      }),
+    )
+  })
+
+  app.post('/auth/device/cancel', (c) => {
+    if (!device) return c.notFound()
+    return c.body(null, device.cancel() ? 204 : 409)
+  })
+
+  app.post('/auth/login', (c) => {
+    if (config?.mode !== 'web') return c.notFound()
     cleanup()
     const previousBrowser = cookieId(c, flowCookie)
     if (previousBrowser)
@@ -570,7 +689,7 @@ export function createAuth() {
   })
 
   app.get('/auth/callback', async (c) => {
-    if (!config) throw new AuthError('auth_not_configured')
+    if (config?.mode !== 'web') return c.notFound()
     clearCookie(c, flowCookie)
     try {
       const state = c.req.queries('state')
@@ -608,40 +727,7 @@ export function createAuth() {
         ),
       })
       const user = await githubUser(tokens.access)
-      const id = randomBytes(32).toString('base64url')
-      const idHash = hash(id)
-      const expiresAt = Math.min(
-        Date.now() + SESSION_TTL,
-        tokens.refreshExpiresAt,
-      )
-      const previousId = cookieId(c, sessionCookie)
-      db().exec('BEGIN IMMEDIATE')
-      try {
-        if (previousId)
-          db()
-            .prepare('DELETE FROM sessions WHERE id_hash = ?')
-            .run(hash(previousId))
-        db()
-          .prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, NULL)')
-          .run(
-            idHash,
-            user.id,
-            encrypt(tokens.access, config.encryptionKey, `${idHash}:access`),
-            encrypt(tokens.refresh, config.encryptionKey, `${idHash}:refresh`),
-            tokens.accessExpiresAt,
-            tokens.refreshExpiresAt,
-            expiresAt,
-          )
-        db().exec('COMMIT')
-      } catch (error) {
-        db().exec('ROLLBACK')
-        throw error
-      }
-      setCookie(c, sessionCookie, id, {
-        ...cookieOptions,
-        maxAge: Math.floor((expiresAt - Date.now()) / 1000),
-      })
-      cleanup()
+      establishSession(c, tokens, user.id)
       return c.redirect('/', 303)
     } catch {
       return c.redirect('/?auth_error=authorization_failed', 303)
@@ -690,7 +776,7 @@ export function createAuth() {
         )
       )
         return c.json({ error: 'Not found' }, 404)
-      if (!config) throw new AuthError('auth_not_configured')
+      if (!config?.clientId) throw new AuthError('auth_not_configured')
       const id = cookieId(c, sessionCookie)
       if (!id) {
         clearCookie(c, sessionCookie)
@@ -1036,6 +1122,7 @@ export function createAuth() {
   )
 
   app.post('/auth/logout', (c) => {
+    device?.cancel()
     const id = cookieId(c, sessionCookie)
     if (id) repositoryAccess.delete(hash(id))
     if (id) db().prepare('DELETE FROM sessions WHERE id_hash = ?').run(hash(id))
@@ -1049,5 +1136,15 @@ export function createAuth() {
     return c.body(null, 204)
   })
 
-  return app
+  return {
+    app,
+    cancelSignIn: () => device?.cancel(),
+    close() {
+      closed = true
+      device?.cancel()
+      repositoryAccess.clear()
+      database?.close()
+      database = undefined
+    },
+  }
 }

@@ -1,0 +1,19 @@
+diff --git a/out/toolsets/windows.js b/out/toolsets/windows.js
+index 8ac30ddbb6637079fc2490c3feba37ee6e1fc6aa..7dc9b70e213e778ce17a064962408ae70896cf40 100644
+--- a/out/toolsets/windows.js
++++ b/out/toolsets/windows.js
+@@ -216,6 +216,14 @@ async function getMakeNsisPath(nsis, customBinary) {
+     if (nsis === "0.0.0" || nsis == null) {
+         return legacyBundle(bundlePath);
+     }
++    // Backport electron-builder #10676: cmd.exe corrupts quoted NSIS arguments.
++    if (process.platform === "win32" && !(customBinary === null || customBinary === void 0 ? void 0 : customBinary.url)) {
++        const nsisDir = path.join(bundlePath, "windows");
++        const compiler = path.join(nsisDir, "makensis.exe");
++        if (await (0, builder_util_1.exists)(compiler)) {
++            return { path: compiler, env: { NSISDIR: nsisDir } };
++        }
++    }
+     return entrypointBundle(bundlePath);
+ }
+ async function getNsisPluginsPath(nsis, customNsisResources) {

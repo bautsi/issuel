@@ -12,18 +12,20 @@ export function DialogSurface({
   open,
   onDismiss,
   alert = false,
+  dismissOnOutsideClick = false,
   className,
   ...props
 }: ComponentProps<typeof Dialog.Popup> & {
   open: boolean
   onDismiss: () => void
   alert?: boolean
+  dismissOnOutsideClick?: boolean
 }) {
   const Primitive = alert ? AlertDialog : Dialog
   return (
     <Primitive.Root
       open={open}
-      disablePointerDismissal
+      disablePointerDismissal={!dismissOnOutsideClick}
       onOpenChange={(next) => {
         if (!next) onDismiss()
       }}

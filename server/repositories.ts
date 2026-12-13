@@ -175,6 +175,7 @@ export async function resolveWorkspace(
 export async function discoverRepositories(
   accessToken: string,
   clientId: string,
+  configuredSlug = process.env.GITHUB_APP_SLUG,
 ) {
   const installations: Installation[] = []
   for (let page = 1; ; page++) {
@@ -281,7 +282,7 @@ export async function discoverRepositories(
   let slug = installations[0]?.app_slug
   let installationUnavailable = false
   if (!slug) {
-    const configuredSlug = process.env.GITHUB_APP_SLUG?.trim()
+    configuredSlug = configuredSlug?.trim()
     if (configuredSlug && /^[a-z0-9-]+$/.test(configuredSlug)) {
       try {
         const { data } = await github(

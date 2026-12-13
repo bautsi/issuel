@@ -18,7 +18,12 @@ export default [
     },
   },
   {
-    files: ['server/**/*.ts', 'vite.config.ts', 'eslint.config.js'],
+    files: [
+      'server/**/*.ts',
+      'desktop/*.{ts,mjs}',
+      'vite.config.ts',
+      'eslint.config.js',
+    ],
     languageOptions: { globals: globals.node },
   },
 ]

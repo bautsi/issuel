@@ -1,0 +1,48 @@
+appId: com.bautsi.issuel
+productName: Issuel
+electronVersion: 45.6.1
+artifactName: ${productName}-${version}-win-${arch}.${ext}
+asar: true
+npmRebuild: false
+toolsets:
+  nsis: '1.2.1'
+directories:
+  output: dist/installer
+files:
+  - dist/client/**
+  - dist/server/**
+  - '!dist/server/index.js'
+  - dist/desktop/*.js
+  - LICENSE
+  - THIRD_PARTY_NOTICES.md
+extraResources:
+  - from: dist/desktop/notices
+    to: notices
+  - from: dist/client
+    to: notices
+    filter:
+      [LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_DEPENDENCY_LICENSES.md]
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+win:
+  icon: desktop/issuel.ico
+  signExecutable: false
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  perMachine: false
+  oneClick: true
+  runAfterFinish: false
+  deleteAppDataOnUninstall: false
+  packElevateHelper: false
+  differentialPackage: false
+  installerIcon: desktop/issuel.ico
+  uninstallerIcon: desktop/issuel.ico
+publish: null

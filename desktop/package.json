@@ -1,0 +1,10 @@
+{
+  "name": "issuel-desktop-toolchain",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  }
+}

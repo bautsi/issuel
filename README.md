@@ -1,8 +1,8 @@
 # Issuel
 
-Issuel is a lightweight, self-hosted client for managing GitHub Issues. Each workspace corresponds to a GitHub repository. GitHub remains the source of truth, and Issuel has no separate issue database.
+Issuel is a lightweight, local-first client for managing GitHub Issues. Each workspace corresponds to a GitHub repository. GitHub remains the source of truth, and Issuel has no separate issue database.
 
-The first release is planned as a local-first Electron desktop app for Windows x64. Desktop packaging is pending in [ISL-28](https://linear.app/bautsi/issue/ISL-28/package-a-local-first-windows-desktop-distribution-with-electron). Web and Docker self-hosting are supported today from source.
+The primary distribution is a Windows x64 Electron app. The first public installer is pending acceptance. [Web and Docker self-hosting](#self-hosting) are available from source.
 
 ## Features
 
@@ -16,6 +16,44 @@ The first release is planned as a local-first Electron desktop app for Windows x
 ## Architecture
 
 React, TypeScript and Vite provide the browser app. TanStack Query manages the in-memory data cache, shadcn/ui-style components supply UI primitives, and Tiptap provides Markdown editing. A single Hono/Node.js service serves the production build and the same-origin `/api` routes. It calls GitHub on the signed-in user's behalf. SQLite holds OAuth state and encrypted session tokens.
+
+## Windows desktop
+
+### Build and test an installer
+
+The Windows x64 installer bundles the Electron runtime, React app and Hono service. Running an installed copy requires Windows and access to GitHub. For development and packaging, use Windows x64, Node.js 24 LTS and the pnpm version in `package.json`.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm --dir desktop install --frozen-lockfile
+pnpm dev:desktop
+pnpm build:desktop
+pnpm package:desktop
+```
+
+`dev:desktop` builds and launches Issuel. Rerun it after editing source. `build:desktop` builds the SPA and type-checks and compiles Electron Main and Hono. `package:desktop` additionally checks the embedded Node SQLite driver and builds an unsigned, per-user NSIS installer under `dist/installer`. The expected name for version 0.1.0 is `Issuel-0.1.0-win-x64.exe`. Windows may show an unknown-publisher or SmartScreen prompt for an unsigned installer. Test builds should come from a workflow run or checkout you trust.
+
+The desktop toolchain has its own manifest and lockfile to keep web and Docker installations independent. Its lockfile includes a backport of the [electron-builder Windows NSIS compiler fix](https://github.com/electron-userland/electron-builder/pull/10676). Run the frozen desktop install after pulling changes to the toolchain.
+
+Once the workflow exists on the default branch and the selected revision includes the desktop lockfile, open **Actions → Windows desktop artifact → Run workflow**. The job builds and smoke-tests on a GitHub-hosted Windows runner. Download the `.exe` in **Artifacts → Issuel-windows-x64-…** from a successful run. Artifacts are kept for 14 days. The workflow uses read-only repository permissions and publishes a workflow artifact. The existing `vMAJOR.MINOR.PATCH` tag still triggers GHCR publishing. For a desktop-only release, use a separate `desktop-vMAJOR.MINOR.PATCH` tag and attach the verified installer manually after approval.
+
+### GitHub App Device Flow
+
+On first launch, Issuel opens **Set up GitHub**. Choose **First time setting up** for the illustrated App creation and installation guide, or **Use an existing GitHub App** to check Device Flow and enter its Client ID.
+
+1. In [GitHub App settings](https://github.com/settings/apps), select **Enable Device Flow** and enable expiring user access tokens if the setting is available. When creating an App for Issuel, clear **Active** under **Webhook**. For a desktop-only App, leave **Request user authorization (OAuth) during installation** off. For a shared App, retain the registered HTTPS callback for web deployments.
+2. Grant **Issues: Read and write**, **Contents: Read and write** for repository configuration, and automatic **Metadata: Read**. Install the App on a disposable test repository first. If distributing to other account owners, allow the App to be installed on other accounts. Access still depends on both installation scope and signed-in user permissions.
+3. In Issuel, enter the public **Client ID** and optionally the App slug from `github.com/apps/<slug>`. Select **Save and continue**. Issuel saves these settings to the local desktop profile. You can edit them from **GitHub App settings** on the connection screen after logging out.
+4. Select **Connect GitHub**, copy the short code, then select **Open GitHub in browser**. Enter the code at `https://github.com/login/device`, check the App name and review access. Return to Issuel and choose a repository. If you decline, cancel or the code expires, start again from Issuel. Use the account menu to log out. To revoke the authorization in GitHub, use GitHub's application settings.
+
+Desktop Device Flow and refresh use the public Client ID. Keep App private keys, client secrets and web encryption keys on the server when using the [web deployment](#github-app-setup). See GitHub's [Device Flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) and [token refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) documentation.
+
+### Desktop data and recovery
+
+- Electron Main owns the Hono listener at `http://127.0.0.1:47853`. A dedicated Electron profile preserves the session cookie and draft origin across restarts and reinstalls. A port conflict stops startup and shows an error. Free that port and reopen Issuel. Development uses `%APPDATA%\Issuel Development` and reserves the same port while running.
+- The installed profile lives under `%APPDATA%\Issuel`. The SQLite file in `auth` stores the public GitHub App settings alongside the local sessions. The Windows-protected encryption key lives in the same directory. Changing the Client ID clears local sessions and requires a new sign-in. The Electron partition stores the session cookie and IndexedDB drafts. Unsent new-issue and new-comment drafts are account- and repository-scoped. The installed app and a self-hosted browser retain separate draft stores.
+- If Windows cannot decrypt the sign-in data, first retry with the same Windows account. If recovery fails, close Issuel, move `%APPDATA%\Issuel\auth` to a private backup location, and reopen Issuel to sign in again. Leave `Partitions` in place to keep the stored drafts. The protected key is tied to the Windows user and may not work on a different machine or profile.
+- Local requests require the expected Host and a per-launch value attached by Electron Main to trusted window requests. Writes additionally need the exact Origin, and protected operations enforce the existing session and GitHub authorization. The renderer uses a sandbox and no Node or privileged preload. Remote HTTPS links open in the system browser. OS-level access as the current Windows user is outside this boundary.
 
 ## Self-hosting
 
