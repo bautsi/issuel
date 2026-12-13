@@ -19,7 +19,8 @@ import { loadEncryptionKey } from './protected-storage.ts'
 const profile = app.isPackaged ? 'Issuel' : 'Issuel Development'
 const userData = join(app.getPath('appData'), profile)
 const dataDirectory = join(userData, 'auth')
-const assets = join(app.getAppPath(), 'dist', 'client')
+const appPath = app.getAppPath()
+const assets = join(appPath, 'dist', 'client')
 app.setName('Issuel')
 app.setAppUserModelId('com.bautsi.issuel')
 
@@ -99,6 +100,7 @@ function configureWindow(requestKey: string) {
 
   const browser = new BrowserWindow({
     title: 'Issuel',
+    icon: app.isPackaged ? undefined : join(appPath, 'desktop', 'issuel.ico'),
     width: 1280,
     height: 850,
     show: false,
