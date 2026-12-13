@@ -2,7 +2,26 @@
 
 Issuel is a lightweight, local-first client for managing GitHub Issues. Each workspace corresponds to a GitHub repository. GitHub remains the source of truth, and Issuel has no separate issue database.
 
-The primary distribution is a Windows x64 Electron app. The first public installer is pending acceptance. [Web and Docker self-hosting](#self-hosting) are available from source.
+The primary distribution is a Windows x64 Electron app. [Web and Docker self-hosting](#self-hosting) are available from source.
+
+## Windows desktop
+
+1. Open [GitHub Releases](https://github.com/bautsi/issuel/releases) and download `Issuel-<version>-win-x64.exe` from the release's **Assets**. If there is no public release yet, maintainers can use the [Windows desktop workflow](#build-and-test-an-installer) to download a test build.
+2. Run the installer, then open **Issuel** from the Start menu. It installs for the current Windows user and bundles the runtime. Windows x64 and access to GitHub are the requirements for running the app.
+3. Follow the [GitHub App setup](#github-app-device-flow) in Issuel and authorize your account through GitHub Device Flow.
+
+The installer is unsigned. Windows can show an unknown-publisher or Microsoft Defender SmartScreen warning. Smart App Control or an organization policy can block installation or launch. Download the installer from the official Releases page or a trusted Actions run and follow your device's policy. [Microsoft Defender SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) · [Smart App Control](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/smart-app-control)
+
+### GitHub App Device Flow
+
+On first launch, Issuel opens **Set up GitHub**. Use your own GitHub App. Choose **First time setting up** to follow the illustrated creation and installation guide, or **Use an existing GitHub App** to check Device Flow and enter its Client ID.
+
+1. In [GitHub App settings](https://github.com/settings/apps), select **Enable Device Flow** and enable expiring user access tokens if the setting is available. When creating an App for Issuel, clear **Active** under **Webhook**. For a desktop-only App, leave **Request user authorization (OAuth) during installation** off. For a shared App, retain the registered HTTPS callback for web deployments.
+2. Grant **Issues: Read and write**, **Contents: Read and write** for repository configuration, and automatic **Metadata: Read**. Choose **Install App** in GitHub and select the repositories you want Issuel to use. Access depends on both the installation scope and the signed-in user's permissions.
+3. In Issuel, enter the public **Client ID** and optionally the App slug from `github.com/apps/<slug>`. Select **Save and continue**. To switch Apps later, log out and open **GitHub App settings** on the connection screen.
+4. Select **Connect GitHub**, copy the short code, then select **Open GitHub in browser**. Enter the code at `https://github.com/login/device`, check the App name, and authorize access. Return to Issuel and choose a repository. If you decline, cancel, or the code expires, start again from Issuel. If GitHub reports Device Flow is disabled, enable it in the App settings and retry.
+
+Desktop Device Flow and token refresh use the public Client ID. Keep App private keys, client secrets and web encryption keys on the server when using [web deployment](#github-app-setup). [GitHub Device Flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) · [Token refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
 
 ## Features
 
@@ -17,7 +36,7 @@ The primary distribution is a Windows x64 Electron app. The first public install
 
 React, TypeScript and Vite provide the browser app. TanStack Query manages the in-memory data cache, shadcn/ui-style components supply UI primitives, and Tiptap provides Markdown editing. A single Hono/Node.js service serves the production build and the same-origin `/api` routes. It calls GitHub on the signed-in user's behalf. SQLite holds OAuth state and encrypted session tokens.
 
-## Windows desktop
+## Desktop development and data
 
 ### Build and test an installer
 
@@ -31,22 +50,11 @@ pnpm build:desktop
 pnpm package:desktop
 ```
 
-`dev:desktop` builds and launches Issuel. Rerun it after editing source. `build:desktop` builds the SPA and type-checks and compiles Electron Main and Hono. `package:desktop` additionally checks the embedded Node SQLite driver and builds an unsigned, per-user NSIS installer under `dist/installer`. The expected name for version 0.1.0 is `Issuel-0.1.0-win-x64.exe`. Windows may show an unknown-publisher or SmartScreen prompt for an unsigned installer. Test builds should come from a workflow run or checkout you trust.
+`dev:desktop` builds and launches Issuel. Rerun it after editing source. `build:desktop` builds the SPA and type-checks and compiles Electron Main and Hono. `package:desktop` checks the embedded Node SQLite driver and builds an unsigned, per-user NSIS installer under `dist/installer`. The installer for version 0.1.0 is `Issuel-0.1.0-win-x64.exe`.
 
 The desktop toolchain has its own manifest and lockfile to keep web and Docker installations independent. Its lockfile includes a backport of the [electron-builder Windows NSIS compiler fix](https://github.com/electron-userland/electron-builder/pull/10676). Run the frozen desktop install after pulling changes to the toolchain.
 
-Once the workflow exists on the default branch and the selected revision includes the desktop lockfile, open **Actions → Windows desktop artifact → Run workflow**. The job builds and smoke-tests on a GitHub-hosted Windows runner. Download the `.exe` in **Artifacts → Issuel-windows-x64-…** from a successful run. Artifacts are kept for 14 days. The workflow uses read-only repository permissions and publishes a workflow artifact. The existing `vMAJOR.MINOR.PATCH` tag still triggers GHCR publishing. For a desktop-only release, use a separate `desktop-vMAJOR.MINOR.PATCH` tag and attach the verified installer manually after approval.
-
-### GitHub App Device Flow
-
-On first launch, Issuel opens **Set up GitHub**. Choose **First time setting up** for the illustrated App creation and installation guide, or **Use an existing GitHub App** to check Device Flow and enter its Client ID.
-
-1. In [GitHub App settings](https://github.com/settings/apps), select **Enable Device Flow** and enable expiring user access tokens if the setting is available. When creating an App for Issuel, clear **Active** under **Webhook**. For a desktop-only App, leave **Request user authorization (OAuth) during installation** off. For a shared App, retain the registered HTTPS callback for web deployments.
-2. Grant **Issues: Read and write**, **Contents: Read and write** for repository configuration, and automatic **Metadata: Read**. Install the App on a disposable test repository first. If distributing to other account owners, allow the App to be installed on other accounts. Access still depends on both installation scope and signed-in user permissions.
-3. In Issuel, enter the public **Client ID** and optionally the App slug from `github.com/apps/<slug>`. Select **Save and continue**. Issuel saves these settings to the local desktop profile. You can edit them from **GitHub App settings** on the connection screen after logging out.
-4. Select **Connect GitHub**, copy the short code, then select **Open GitHub in browser**. Enter the code at `https://github.com/login/device`, check the App name and review access. Return to Issuel and choose a repository. If you decline, cancel or the code expires, start again from Issuel. Use the account menu to log out. To revoke the authorization in GitHub, use GitHub's application settings.
-
-Desktop Device Flow and refresh use the public Client ID. Keep App private keys, client secrets and web encryption keys on the server when using the [web deployment](#github-app-setup). See GitHub's [Device Flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) and [token refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) documentation.
+For a CI build, open **Actions → Windows desktop → Run workflow** and select the revision to test. Download **Issuel-windows-x64-…** under **Artifacts** after a successful run and extract the `.exe` from the ZIP. Artifacts are kept for 14 days. Maintainers can follow the [release checklist](docs/mvp-release-checklist.md#publish-v010) to publish a verified installer through GitHub Releases.
 
 ### Desktop data and recovery
 

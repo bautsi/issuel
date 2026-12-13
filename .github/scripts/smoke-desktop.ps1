@@ -12,24 +12,24 @@ if ($installer.Count -ne 1 -or $installer[0].Length -lt 1MB) {
   throw 'The Windows x64 NSIS installer is missing or incomplete.'
 }
 
+$distributionFiles = @(
+  'Issuel.exe',
+  'LICENSE.electron.txt',
+  'LICENSES.chromium.html',
+  'resources/app.asar',
+  'resources/notices/LICENSE',
+  'resources/notices/THIRD_PARTY_NOTICES.md',
+  'resources/notices/THIRD_PARTY_DEPENDENCY_LICENSES.md',
+  'resources/notices/LICENSE.node.txt',
+  'resources/notices/LICENSE.electron-builder.txt',
+  'resources/notices/nsis/LICENSE',
+  'resources/notices/nsis/stdutils/LGPL.txt',
+  'resources/notices/nsis/stdutils/LGPL_CLARIFICATION.txt'
+)
 function Assert-Distribution([string]$Directory) {
-  $expected = @(
-    'Issuel.exe',
-    'LICENSE.electron.txt',
-    'LICENSES.chromium.html',
-    'resources/app.asar',
-    'resources/notices/LICENSE',
-    'resources/notices/THIRD_PARTY_NOTICES.md',
-    'resources/notices/THIRD_PARTY_DEPENDENCY_LICENSES.md',
-    'resources/notices/LICENSE.node.txt',
-    'resources/notices/LICENSE.electron-builder.txt'
-  )
-  foreach ($entry in $expected) {
+  foreach ($entry in $distributionFiles) {
     $file = Get-Item -LiteralPath (Join-Path $Directory $entry)
-    if ($file.Length -eq 0) { throw "Missing content for $entry." }
-  }
-  if (!(Get-ChildItem -LiteralPath (Join-Path $Directory 'resources/notices/nsis') -Recurse -File)) {
-    throw 'The NSIS notices directory is empty.'
+    if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Missing content for $entry." }
   }
 }
 
@@ -124,9 +124,11 @@ $installed = Join-Path $env:RUNNER_TEMP 'issuel-installed'
 $installation = Start-Process -FilePath $installer[0].FullName -ArgumentList '/S', "/D=$installed" -PassThru
 if (!$installation.WaitForExit(120000) -or $installation.ExitCode -ne 0) { throw 'Silent per-user NSIS installation failed.' }
 Assert-Distribution $installed
-if ((Get-FileHash -LiteralPath (Join-Path $installed 'resources/app.asar')).Hash -ne
-    (Get-FileHash -LiteralPath (Join-Path $unpacked 'resources/app.asar')).Hash) {
-  throw 'The installed ASAR differs from the verified packaged archive.'
+foreach ($entry in $distributionFiles) {
+  if ((Get-FileHash -LiteralPath (Join-Path $installed $entry)).Hash -ne
+      (Get-FileHash -LiteralPath (Join-Path $unpacked $entry)).Hash) {
+    throw "The installed $entry differs from the verified packaged file."
+  }
 }
 Assert-Runtime (Join-Path $installed 'Issuel.exe')
 if ((Get-FileHash -LiteralPath $authKey).Hash -ne $firstKey) { throw 'Installation replaced the existing protected key.' }

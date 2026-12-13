@@ -18,6 +18,8 @@ files:
 extraResources:
   - from: dist/desktop/notices
     to: notices
+  - from: desktop/notices/stdutils
+    to: notices/nsis/stdutils
   - from: dist/client
     to: notices
     filter:
