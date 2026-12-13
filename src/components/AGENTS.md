@@ -1,0 +1,9 @@
+# Feature UI
+
+- Use the existing desktop-first neutral palette and shared theme tokens. Retain semantic colors for statuses and errors. Prefer a disabled action to a loading skeleton for controls such as Refresh and New Issue when the action is temporarily unavailable.
+- Use the existing top-right notifications for transient action feedback. Keep validation, edit conflicts, and initial load or authentication failures in context with a clear recovery action. Keep render-error boundaries scoped to the app, workspace, and editor so a smaller failure can recover in place.
+- Keep the shared Tiptap editor controlled by Markdown. Opening the editor or switching modes preserves the original source. Source mode remains usable when rich text cannot safely round-trip the content. Preserve supported Markdown semantics and the safe rendering and URL handling. See the [editor notes](../../docs/markdown-editor.md).
+- Existing issue descriptions and owned comments use explicit Save and Cancel. Preserve local input on failures or conflicts. Retain the separate confirmation for destructive comment deletion and for discarding a dirty edit. Leave other users' comments read-only.
+- IndexedDB recovery applies to unsent new issue and new comment drafts, scoped by user and repository, plus issue for comments. Clear a draft after confirmed submission or explicit discard. Existing description and comment edits live in the page and use the unsaved-change guards.
+- In Status Mapping, show defaults when config is absent and let the user select existing repository labels before **Initialize & Save**. Label creation is a separate explicit action in supported selectors. Keep mapped status labels controlled through the status UI.
+- Follow the [shared component policy](ui/AGENTS.md) when introducing or adapting a primitive.

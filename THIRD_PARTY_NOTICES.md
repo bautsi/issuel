@@ -282,7 +282,7 @@ The builder uses [electron-builder 26.18.0](https://github.com/electron-userland
 
 The installer and uninstaller embed the StdUtils 1.14 plug-in by LoRd_MuldeR. Its LGPL 2.1 license text and the author's clarification ship under `resources/notices/nsis/stdutils`. The matching source is published in the [StdUtils 1.14 source tree](https://github.com/lordmulder/stdutils/tree/1.14).
 
-Inspection of the local NSIS installer also found the standard `System.dll` and `nsExec.dll` plug-ins, `nsis7z.dll` 19.00, `SpiderBanner.dll` and `WinShell.dll`. Review the exact [Nsis7z archive and terms](https://nsis.sourceforge.io/Nsis7z_plug-in), [SpiderBanner archive](https://nsis.sourceforge.io/SpiderBanner_plug-in) and [WinShell archive](https://nsis.sourceforge.io/WinShell_plug-in) against the binary before public distribution. Preserve each applicable notice, arrange delivery of exact corresponding source where required, and resolve any plug-in redistribution terms still unconfirmed. See the [MVP release checklist](docs/mvp-release-checklist.md#open-source-licensing).
+The NSIS installer contains the standard `System.dll` and `nsExec.dll` plug-ins, `nsis7z.dll` 19.00, `SpiderBanner.dll` and `WinShell.dll`. The [Nsis7z archive and terms](https://nsis.sourceforge.io/Nsis7z_plug-in), [SpiderBanner archive](https://nsis.sourceforge.io/SpiderBanner_plug-in) and [WinShell archive](https://nsis.sourceforge.io/WinShell_plug-in) document the upstream plug-ins.
 
 ## Docker runtime
 
