@@ -73,10 +73,6 @@
     @apply border-border;
   }
 
-  html {
-    scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
-  }
-
   body {
     @apply m-0 bg-background text-foreground antialiased;
   }
@@ -87,15 +83,23 @@
 }
 
 @layer components {
-  body[data-scroll-locked] .app-header::after {
-    content: '';
-    position: absolute;
-    inset-block: 0 -1px;
-    left: 100%;
-    width: var(--removed-body-scroll-bar-size, 0px);
-    border-bottom: 1px solid var(--border);
-    background: inherit;
-    pointer-events: none;
+  .app-scroll {
+    overflow-y: auto;
+    scroll-padding-block: 0.5rem;
+
+    @media (forced-colors: none) {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 55%,
+          var(--background)
+        )
+        var(--background);
+
+      > * {
+        scrollbar-color: auto;
+      }
+    }
   }
 
   .workspace-search-tools {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { Book, LockKeyhole, RefreshCw } from 'lucide-react'
@@ -37,9 +37,11 @@ type Repository = {
 export function WorkspaceSelector({
   userId,
   onSessionExpired,
+  scrollContainerRef,
 }: {
   userId: string
   onSessionExpired: () => void
+  scrollContainerRef: RefObject<HTMLDivElement | null>
 }) {
   const { t } = useTranslation()
   useBlocker(
@@ -349,7 +351,7 @@ export function WorkspaceSelector({
       ? `${workspacePath}/issue/${issueNumber}`
       : workspacePath
   return (
-    <div className="grid min-h-[calc(100svh-var(--app-header-height))] md:grid-cols-[var(--app-sidebar-width)_minmax(0,1fr)]">
+    <div className="grid min-h-full md:grid-cols-[var(--app-sidebar-width)_minmax(0,1fr)]">
       {/* Normalize history without replacing the workspace layout */}
       {selected &&
         canonicalPath &&
@@ -368,7 +370,7 @@ export function WorkspaceSelector({
       <aside
         aria-labelledby="workspace-heading"
         aria-busy={loading}
-        className="flex min-w-0 flex-col border-b bg-sidebar px-3 py-2 md:sticky md:top-(--app-header-height) md:h-[calc(100svh-var(--app-header-height))] md:border-r md:border-b-0 md:py-3"
+        className="flex min-w-0 flex-col border-b bg-sidebar px-3 py-2 md:sticky md:top-0 md:h-[100cqh] md:border-r md:border-b-0 md:py-3"
       >
         <div className="flex items-center justify-between px-2">
           <h2
@@ -624,6 +626,7 @@ export function WorkspaceSelector({
                 }
                 number={Number(issueNumber)}
                 onSessionExpired={onSessionExpired}
+                scrollContainerRef={scrollContainerRef}
               />
             ) : loading && !selected ? (
               <WorkspaceSkeleton />
@@ -645,6 +648,7 @@ export function WorkspaceSelector({
                 userId={userId}
                 repository={selected}
                 onSessionExpired={onSessionExpired}
+                scrollContainerRef={scrollContainerRef}
                 scrollPositions={scrollPositions}
               />
             ) : (

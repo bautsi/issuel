@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { Link, useLocation } from 'react-router'
 import { ArrowLeft, ChevronDown, X } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -73,6 +79,7 @@ export function IssueDetail({
   repository,
   number,
   onSessionExpired,
+  scrollContainerRef,
 }: {
   userId: string
   repository: {
@@ -85,6 +92,7 @@ export function IssueDetail({
   }
   number: number
   onSessionExpired: () => void
+  scrollContainerRef: RefObject<HTMLDivElement | null>
 }) {
   const { t, i18n } = useTranslation()
   const { data: config } = useRepositoryConfig()
@@ -173,11 +181,11 @@ export function IssueDetail({
   const workspacePath = `/workspace/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}`
   useLayoutEffect(() => {
     mounted.current = true
-    window.scrollTo(0, 0)
+    scrollContainerRef.current?.scrollTo(0, 0)
     return () => {
       mounted.current = false
     }
-  }, [])
+  }, [scrollContainerRef])
   useEffect(() => {
     if (
       !description.dirty &&

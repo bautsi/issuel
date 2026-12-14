@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -48,6 +48,7 @@ export default function App() {
   const [configured, setConfigured] = useState(true)
   const [desktop, setDesktop] = useState(false)
   const [editingDesktopApp, setEditingDesktopApp] = useState(false)
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
   const [callbackError] = useState(() =>
     new URL(window.location.href).searchParams.get('auth_error'),
   )
@@ -258,9 +259,9 @@ export default function App() {
 
   if (user) {
     return (
-      <div className="min-h-svh bg-background text-foreground">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         {/* Account and session actions */}
-        <header className="app-header sticky top-0 z-20 flex min-h-(--app-header-height) flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-1.5">
+        <header className="relative z-20 flex min-h-(--app-header-height) shrink-0 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-1.5">
           <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight">
             <img src="/issuel.svg" alt="" width="24" height="24" />
             Issuel
@@ -312,48 +313,54 @@ export default function App() {
             </DropdownMenu>
           </div>
         </header>
-        {error && (
-          <FeedbackAlert
-            className="mx-4 mt-3"
-            variant="warning"
-            title={t('GitHub authorization incomplete')}
-            description={t(error)}
-          />
-        )}
+        <div
+          ref={scrollContainerRef}
+          className="app-scroll min-h-0 flex-1 [container-type:size]"
+        >
+          {error && (
+            <FeedbackAlert
+              className="mx-4 mt-3"
+              variant="warning"
+              title={t('GitHub authorization incomplete')}
+              description={t(error)}
+            />
+          )}
 
-        {/* User-scoped repository routing */}
-        {!loggingOut && (
-          <QueryClientProvider client={queryClient}>
-            <Suspense
-              fallback={
-                <p
-                  role="status"
-                  className="flex items-center gap-2 p-6 text-sm text-muted-foreground"
-                >
-                  <Spinner />
-                  {t('Loading workspace…')}
-                </p>
-              }
-            >
-              <WorkspaceSelector
-                key={user.id}
-                userId={user.id}
-                onSessionExpired={handleSessionExpired}
-              />
-            </Suspense>
-          </QueryClientProvider>
-        )}
+          {/* User-scoped repository routing */}
+          {!loggingOut && (
+            <QueryClientProvider client={queryClient}>
+              <Suspense
+                fallback={
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 p-6 text-sm text-muted-foreground"
+                  >
+                    <Spinner />
+                    {t('Loading workspace…')}
+                  </p>
+                }
+              >
+                <WorkspaceSelector
+                  key={user.id}
+                  userId={user.id}
+                  onSessionExpired={handleSessionExpired}
+                  scrollContainerRef={scrollContainerRef}
+                />
+              </Suspense>
+            </QueryClientProvider>
+          )}
+        </div>
       </div>
     )
   }
 
   const showSetup = desktop && (!configured || editingDesktopApp)
   return (
-    <div className="flex min-h-svh flex-col">
-      <header className="app-header relative flex min-h-(--app-header-height) items-center justify-end border-b bg-sidebar px-4">
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <header className="relative z-20 flex min-h-(--app-header-height) shrink-0 items-center justify-end border-b bg-sidebar px-4">
         <LanguageSelect />
       </header>
-      <main className="grid flex-1 place-items-center px-5 py-10">
+      <main className="app-scroll grid min-h-0 flex-1 place-items-center px-5 py-10">
         <section
           aria-labelledby="connection-heading"
           className={showSetup ? 'w-full max-w-xl' : 'w-full max-w-sm'}

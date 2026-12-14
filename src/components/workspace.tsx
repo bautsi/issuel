@@ -446,6 +446,7 @@ export function Workspace({
   userId,
   repository,
   onSessionExpired,
+  scrollContainerRef,
   scrollPositions,
 }: {
   userId: string
@@ -458,6 +459,7 @@ export function Workspace({
     installations: { permissions: Record<string, string> }[]
   }
   onSessionExpired: () => void
+  scrollContainerRef: RefObject<HTMLDivElement | null>
   scrollPositions: RefObject<Map<number, number>>
 }) {
   const { t } = useTranslation()
@@ -510,12 +512,14 @@ export function Workspace({
     }
   }, [searchIdentity])
   useLayoutEffect(() => {
+    const scrollContainer = scrollContainerRef.current
+    if (!scrollContainer) return
     const positions = scrollPositions.current
-    window.scrollTo(0, positions.get(repository.id) ?? 0)
+    scrollContainer.scrollTo(0, positions.get(repository.id) ?? 0)
     return () => {
-      positions.set(repository.id, window.scrollY)
+      positions.set(repository.id, scrollContainer.scrollTop)
     }
-  }, [repository.id, scrollPositions])
+  }, [repository.id, scrollContainerRef, scrollPositions])
   const canWrite =
     repository.permissions.push &&
     repository.installations.some(
